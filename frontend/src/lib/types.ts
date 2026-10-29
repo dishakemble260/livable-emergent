@@ -1,0 +1,300 @@
+// Hand-written mirrors of the backend Pydantic models (backend/models/*.py). Keep in sync.
+
+export type FormulaMode = "multiplier" | "gst_margin";
+export type PricingMode = "default" | "multiplier" | "gst_margin" | "fixed";
+export type BillModel = "gemini" | "openai" | "claude";
+
+// models/settings.py
+export interface Settings {
+  default_mode: FormulaMode;
+  default_gst_pct: number;
+  default_margin_pct: number;
+  default_multiplier: number;
+  round_mrp: boolean;
+  code_prefix: string;
+  currency: string;
+}
+
+export interface Today {
+  date: string;
+}
+
+// models/product.py
+export type Division = "trade" | "fabric" | "wallpaper" | "manufacturing";
+export type Kind = "goods" | "raw_material" | "finished";
+
+export interface ProductInput {
+  code: string;
+  item_code: string;
+  name: string;
+  in_qty: number;
+  base_cost: number;
+  pricing_mode: PricingMode;
+  gst_pct: number | null;
+  margin_pct: number | null;
+  multiplier: number | null;
+  fixed_mrp: number | null;
+  division: Division;
+  unit: string;
+  kind: Kind;
+}
+
+export type ProductUpdate = Partial<ProductInput>;
+
+export interface StockRow extends ProductInput {
+  id: string;
+  created_at: string;
+  mrp: number;
+  formula_label: string;
+  sold_qty: number;
+  used_qty: number;
+  closing_qty: number;
+  investment_value: number;
+  closing_value: number;
+  sold_value: number;
+  cost_of_sold: number;
+  profit: number;
+  discount_given: number;
+}
+
+export interface BulkResult {
+  created: number;
+  restocked: number;
+  codes: string[];
+}
+
+export interface NextCodes {
+  codes: string[];
+}
+
+export interface Summary {
+  product_count: number;
+  total_in_qty: number;
+  total_sold_qty: number;
+  closing_qty: number;
+  investment_value: number;
+  closing_value: number;
+  sold_value: number;
+  cost_of_sold: number;
+  profit: number;
+  discount_given: number;
+  sales_count: number;
+}
+
+export interface OkResult {
+  ok: boolean;
+}
+
+// models/sale.py
+export interface SaleCreate {
+  product_id: string;
+  qty: number;
+  date?: string | null;
+  selling_price?: number | null;
+  discount_pct?: number | null;
+  note?: string;
+}
+
+export interface Sale {
+  id: string;
+  product_id: string;
+  product_code: string;
+  product_name: string;
+  date: string;
+  qty: number;
+  mrp: number;
+  selling_price: number;
+  discount_pct: number;
+  discount_amount: number;
+  revenue: number;
+  cost: number;
+  profit: number;
+  note: string;
+  created_at: string;
+}
+
+// models/bill.py
+export interface BillItem {
+  item_code: string;
+  name: string;
+  qty: number;
+  base_cost: number;
+  gst_pct: number | null;
+  bill_mrp: number | null;
+}
+
+export interface BillExtractResult {
+  supplier: string;
+  bill_no: string;
+  bill_date: string;
+  items: BillItem[];
+  model_used: string;
+}
+
+export type SheetCell = string | number | boolean | null;
+
+export interface ExcelParseResult {
+  filename: string;
+  columns: string[];
+  rows: Record<string, SheetCell>[];
+  mapping: Record<string, string | null>;
+}
+
+// models/auth.py
+export interface Me {
+  authenticated: boolean;
+}
+
+// Frontend-only: a row in the bill / excel review grid before it is saved.
+export interface DraftItem extends ProductInput {
+  key: string;
+  bill_mrp: number | null;
+}
+
+// models/ops.py
+export type ServiceDivision = "fabric" | "wallpaper" | "trade" | "manufacturing";
+export type ExpenseDivision = "general" | Division;
+
+export interface ServiceCreate {
+  division: ServiceDivision;
+  service_type: string;
+  date?: string | null;
+  qty: number;
+  unit: string;
+  rate: number;
+  discount_pct: number;
+  labour_cost: number;
+  customer: string;
+  note: string;
+}
+
+export interface ServiceJob extends ServiceCreate {
+  id: string;
+  date: string;
+  gross: number;
+  discount_amount: number;
+  amount: number;
+  profit: number;
+  created_at: string;
+}
+
+export interface MaterialUseIn {
+  product_id: string;
+  qty: number;
+}
+
+export interface MaterialUse {
+  product_id: string;
+  code: string;
+  name: string;
+  unit: string;
+  qty: number;
+  unit_cost: number;
+  cost: number;
+}
+
+export interface ProductionCreate {
+  date?: string | null;
+  finished_product_id: string;
+  qty_produced: number;
+  materials: MaterialUseIn[];
+  labour_cost: number;
+  overhead_cost: number;
+  note: string;
+}
+
+export interface ProductionBatch {
+  id: string;
+  date: string;
+  finished_product_id: string;
+  finished_code: string;
+  finished_name: string;
+  finished_unit: string;
+  qty_produced: number;
+  materials: MaterialUse[];
+  material_cost: number;
+  labour_cost: number;
+  overhead_cost: number;
+  total_cost: number;
+  unit_cost: number;
+  note: string;
+  created_at: string;
+}
+
+export interface ExpenseCreate {
+  date?: string | null;
+  category: string;
+  division: ExpenseDivision;
+  amount: number;
+  note: string;
+}
+
+export interface Expense extends ExpenseCreate {
+  id: string;
+  date: string;
+  created_at: string;
+}
+
+export interface PnlRow {
+  period: string;
+  sales_revenue: number;
+  cost_of_goods: number;
+  goods_profit: number;
+  discount_given: number;
+  service_income: number;
+  service_cost: number;
+  service_profit: number;
+  expenses: number;
+  net_profit: number;
+  sold_qty: number;
+}
+
+export interface DivisionSummary {
+  division: Division;
+  product_count: number;
+  closing_qty: number;
+  closing_value: number;
+  investment_value: number;
+  sales_revenue: number;
+  goods_profit: number;
+  discount_given: number;
+  service_income: number;
+  service_profit: number;
+  expenses: number;
+  net_profit: number;
+}
+
+export interface PnlReport {
+  period_type: "month" | "year";
+  year: number | null;
+  division: string;
+  rows: PnlRow[];
+  totals: PnlRow;
+  divisions: DivisionSummary[];
+  general_expenses: number;
+}
+
+export type InsightModel = "opus" | "sonnet" | "luna";
+
+export interface InsightRequest {
+  models: InsightModel[];
+  question: string;
+  year?: number | null;
+}
+
+export interface InsightAnswer {
+  model: InsightModel;
+  model_name: string;
+  status: "pending" | "done" | "error";
+  text: string;
+  error: string;
+  seconds: number;
+}
+
+export interface InsightRun {
+  id: string;
+  question: string;
+  status: "running" | "done";
+  answers: InsightAnswer[];
+  created_at: string;
+}

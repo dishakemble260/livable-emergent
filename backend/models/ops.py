@@ -1,0 +1,165 @@
+"""Service jobs (stitching / installation), production batches and expenses."""
+
+import uuid
+from datetime import datetime, timezone
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field
+
+from models.product import Division
+
+ServiceDivision = Literal["fabric", "wallpaper", "trade", "manufacturing"]
+ExpenseDivision = Literal["general", "trade", "fabric", "wallpaper", "manufacturing"]
+
+
+def _id() -> str:
+    return str(uuid.uuid4())
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class ServiceCreate(BaseModel):
+    division: ServiceDivision = "fabric"
+    service_type: str = Field(min_length=1, max_length=60)  # e.g. Stitching, Installation
+    date: Optional[str] = None
+    qty: float = Field(gt=0)
+    unit: str = Field("mtr", min_length=1, max_length=12)
+    rate: float = Field(ge=0)  # per unit of work
+    discount_pct: float = Field(0, ge=0, le=100)
+    labour_cost: float = Field(0, ge=0)
+    customer: str = Field("", max_length=100)
+    note: str = Field("", max_length=200)
+
+
+class ServiceJob(ServiceCreate):
+    id: str = Field(default_factory=_id)
+    date: str
+    gross: float
+    discount_amount: float
+    amount: float
+    profit: float
+    created_at: str = Field(default_factory=_now)
+
+
+class MaterialUseIn(BaseModel):
+    product_id: str
+    qty: float = Field(gt=0)
+
+
+class MaterialUse(BaseModel):
+    product_id: str
+    code: str
+    name: str
+    unit: str
+    qty: float
+    unit_cost: float
+    cost: float
+
+
+class ProductionCreate(BaseModel):
+    date: Optional[str] = None
+    finished_product_id: str
+    qty_produced: float = Field(gt=0)
+    materials: list[MaterialUseIn] = Field(min_length=1)
+    labour_cost: float = Field(0, ge=0)
+    overhead_cost: float = Field(0, ge=0)
+    note: str = Field("", max_length=200)
+
+
+class ProductionBatch(BaseModel):
+    id: str = Field(default_factory=_id)
+    date: str
+    finished_product_id: str
+    finished_code: str
+    finished_name: str
+    finished_unit: str
+    qty_produced: float
+    materials: list[MaterialUse]
+    material_cost: float
+    labour_cost: float
+    overhead_cost: float
+    total_cost: float
+    unit_cost: float
+    note: str = ""
+    created_at: str = Field(default_factory=_now)
+
+
+class ExpenseCreate(BaseModel):
+    date: Optional[str] = None
+    category: str = Field(min_length=1, max_length=60)
+    division: ExpenseDivision = "general"
+    amount: float = Field(gt=0)
+    note: str = Field("", max_length=200)
+
+
+class Expense(ExpenseCreate):
+    id: str = Field(default_factory=_id)
+    date: str
+    created_at: str = Field(default_factory=_now)
+
+
+class PnlRow(BaseModel):
+    period: str
+    sales_revenue: float = 0
+    cost_of_goods: float = 0
+    goods_profit: float = 0
+    discount_given: float = 0
+    service_income: float = 0
+    service_cost: float = 0
+    service_profit: float = 0
+    expenses: float = 0
+    net_profit: float = 0
+    sold_qty: float = 0
+
+
+class DivisionSummary(BaseModel):
+    division: Division
+    product_count: int
+    closing_qty: float
+    closing_value: float
+    investment_value: float
+    sales_revenue: float
+    goods_profit: float
+    discount_given: float
+    service_income: float
+    service_profit: float
+    expenses: float
+    net_profit: float
+
+
+class PnlReport(BaseModel):
+    period_type: Literal["month", "year"]
+    year: Optional[int]
+    division: str
+    rows: list[PnlRow]
+    totals: PnlRow
+    divisions: list[DivisionSummary]
+    general_expenses: float
+
+
+InsightModel = Literal["opus", "sonnet", "luna"]
+
+
+class InsightRequest(BaseModel):
+    models: list[InsightModel] = Field(min_length=1, max_length=3)
+    question: str = Field("", max_length=1000)
+    year: Optional[int] = None
+
+
+class InsightAnswer(BaseModel):
+    model: InsightModel
+    model_name: str
+    status: Literal["pending", "done", "error"] = "pending"
+    text: str = ""
+    error: str = ""
+    seconds: float = 0
+
+
+class InsightRun(BaseModel):
+    id: str = Field(default_factory=_id)
+    question: str
+    status: Literal["running", "done"] = "running"
+    answers: list[InsightAnswer]
+    created_at: str = Field(default_factory=_now)

@@ -1,0 +1,38 @@
+import { Routes, Route, Navigate } from "react-router-dom";
+import { Toaster } from "@/components/ui/sonner";
+import AppShell from "@/components/AppShell";
+import Expenses from "@/pages/Expenses";
+import ImportExcel from "@/pages/ImportExcel";
+import Insights from "@/pages/Insights";
+import Login from "@/pages/Login";
+import Manufacturing from "@/pages/Manufacturing";
+import Reports from "@/pages/Reports";
+import Sales from "@/pages/Sales";
+import ScanBill from "@/pages/ScanBill";
+import Services from "@/pages/Services";
+import SettingsPage from "@/pages/SettingsPage";
+import StockPage from "@/pages/StockPage";
+
+// One <Route> per page in src/pages; BrowserRouter already wraps this in main.tsx.
+export default function App() {
+  return (
+    <>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route element={<><AppShell /><Toaster richColors /></>}>
+          <Route path="/" element={<StockPage />} />
+          <Route path="/scan" element={<ScanBill />} />
+          <Route path="/import" element={<ImportExcel />} />
+          <Route path="/sales" element={<Sales />} />
+          <Route path="/services" element={<Services />} />
+          <Route path="/manufacturing" element={<Manufacturing />} />
+          <Route path="/expenses" element={<Expenses />} />
+          <Route path="/reports" element={<Reports />} />
+          <Route path="/insights" element={<Insights />} />
+          <Route path="/settings" element={<SettingsPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
+  );
+}

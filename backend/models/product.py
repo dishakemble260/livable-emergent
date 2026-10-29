@@ -1,0 +1,101 @@
+import uuid
+from datetime import datetime, timezone
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+PricingMode = Literal["default", "multiplier", "gst_margin", "fixed"]
+Division = Literal["trade", "fabric", "wallpaper", "manufacturing"]
+Kind = Literal["goods", "raw_material", "finished"]
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class ProductInput(BaseModel):
+    code: str = Field("", max_length=40)
+    item_code: str = Field("", max_length=60)
+    name: str = Field(min_length=1, max_length=200)
+    in_qty: float = Field(0, ge=0)
+    base_cost: float = Field(0, ge=0)
+    pricing_mode: PricingMode = "default"
+    gst_pct: Optional[float] = Field(None, ge=0, le=100)
+    margin_pct: Optional[float] = Field(None, ge=0)
+    multiplier: Optional[float] = Field(None, gt=0)
+    fixed_mrp: Optional[float] = Field(None, ge=0)
+    division: Division = "trade"
+    unit: str = Field("pcs", min_length=1, max_length=12)
+    kind: Kind = "goods"
+
+    @field_validator("code", "item_code", "name")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return v.strip()
+
+
+class ProductUpdate(BaseModel):
+    code: Optional[str] = Field(None, min_length=1, max_length=40)
+    item_code: Optional[str] = Field(None, max_length=60)
+    name: Optional[str] = Field(None, min_length=1, max_length=200)
+    in_qty: Optional[float] = Field(None, ge=0)
+    base_cost: Optional[float] = Field(None, ge=0)
+    pricing_mode: Optional[PricingMode] = None
+    gst_pct: Optional[float] = Field(None, ge=0, le=100)
+    margin_pct: Optional[float] = Field(None, ge=0)
+    multiplier: Optional[float] = Field(None, gt=0)
+    fixed_mrp: Optional[float] = Field(None, ge=0)
+    division: Optional[Division] = None
+    unit: Optional[str] = Field(None, min_length=1, max_length=12)
+    kind: Optional[Kind] = None
+
+
+class Product(ProductInput):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    created_at: str = Field(default_factory=_now)
+
+
+class StockRow(Product):
+    mrp: float
+    formula_label: str
+    sold_qty: float
+    used_qty: float  # consumed as raw material in production
+    closing_qty: float
+    investment_value: float
+    closing_value: float
+    sold_value: float
+    cost_of_sold: float
+    profit: float
+    discount_given: float
+
+
+class BulkRequest(BaseModel):
+    items: list[ProductInput] = Field(min_length=1)
+
+
+class BulkResult(BaseModel):
+    created: int
+    restocked: int
+    codes: list[str]
+
+
+class NextCodes(BaseModel):
+    codes: list[str]
+
+
+class Summary(BaseModel):
+    product_count: int
+    total_in_qty: float
+    total_sold_qty: float
+    closing_qty: float
+    investment_value: float
+    closing_value: float
+    sold_value: float
+    cost_of_sold: float
+    profit: float
+    discount_given: float
+    sales_count: int
+
+
+class OkResult(BaseModel):
+    ok: bool

@@ -1,0 +1,154 @@
+import { Pencil, ShoppingCart, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { DIVISION_LABELS, DIVISION_TONE, KIND_LABELS } from "@/lib/divisions";
+import { money, qty } from "@/lib/format";
+import type { StockRow } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+interface Props {
+  rows: StockRow[];
+  currency: string;
+  loading: boolean;
+  failed: boolean;
+  onEdit: (row: StockRow) => void;
+  onSell: (row: StockRow) => void;
+  onDelete: (row: StockRow) => void;
+}
+
+const num = "text-right font-mono tabular-nums";
+
+export function StockTable({ rows, currency, loading, failed, onEdit, onSell, onDelete }: Props) {
+  const m = (n: number) => money(n, currency);
+  const total = (f: (r: StockRow) => number) => rows.reduce((a, r) => a + f(r), 0);
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-2xl shadow-black/20">
+      <Table data-testid="stock-table">
+        <TableHeader>
+          <TableRow className="bg-muted/60 hover:bg-muted/60">
+            <TableHead className="w-[110px]">Code</TableHead>
+            <TableHead className="min-w-[200px]">Product</TableHead>
+            <TableHead className="text-right">Stock in</TableHead>
+            <TableHead className="text-right">Base cost</TableHead>
+            <TableHead>Formula</TableHead>
+            <TableHead className="text-right">MRP</TableHead>
+            <TableHead className="text-right">Sold</TableHead>
+            <TableHead className="text-right">Used</TableHead>
+            <TableHead className="text-right">Closing</TableHead>
+            <TableHead className="text-right">Investment</TableHead>
+            <TableHead className="text-right">Sold value</TableHead>
+            <TableHead className="text-right">Profit</TableHead>
+            <TableHead className="text-right">Discount</TableHead>
+            <TableHead className="w-[120px] text-right">Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={14} className="py-14 text-center text-muted-foreground" data-testid="stock-empty">
+                {loading ? "Loading stock…" : failed ? "Stock could not be loaded right now." : "No products yet — scan a bill or import an Excel list to get started."}
+              </TableCell>
+            </TableRow>
+          )}
+          {rows.map((r) => (
+            <TableRow key={r.id} className="even:bg-muted/30" data-testid={`stock-row-${r.code}`}>
+              <TableCell className="font-mono text-xs text-sky-300" data-testid={`stock-code-${r.code}`}>
+                {r.code}
+              </TableCell>
+              <TableCell>
+                <div className="font-medium" data-testid={`stock-name-${r.code}`}>{r.name}</div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <Badge variant="outline" className={cn("h-4 px-1.5 text-[10px] font-normal", DIVISION_TONE[r.division])} data-testid={`stock-division-${r.code}`}>
+                    {DIVISION_LABELS[r.division]}
+                    {r.kind !== "goods" && ` · ${KIND_LABELS[r.kind]}`}
+                  </Badge>
+                  {r.item_code && <span className="font-mono text-[11px] text-muted-foreground">{r.item_code}</span>}
+                </div>
+              </TableCell>
+              <TableCell className={num}>{qty(r.in_qty)} <span className="text-[10px] text-muted-foreground">{r.unit}</span></TableCell>
+              <TableCell className={num}>{m(r.base_cost)}</TableCell>
+              <TableCell>
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "font-mono text-[11px] font-normal",
+                    r.pricing_mode === "fixed" && "border-amber-500/40 text-amber-300",
+                    r.pricing_mode === "default" && "text-muted-foreground",
+                    (r.pricing_mode === "multiplier" || r.pricing_mode === "gst_margin") && "border-sky-500/40 text-sky-300",
+                  )}
+                  data-testid={`stock-formula-${r.code}`}
+                >
+                  {r.formula_label}
+                </Badge>
+              </TableCell>
+              <TableCell className={cn(num, "font-medium text-foreground")} data-testid={`stock-mrp-${r.code}`}>
+                <button type="button" onClick={() => onEdit(r)} className="rounded px-1 transition-colors duration-150 hover:bg-secondary" title="Change MRP">
+                  {m(r.mrp)}
+                </button>
+              </TableCell>
+              <TableCell className={num} data-testid={`stock-sold-${r.code}`}>{qty(r.sold_qty)}</TableCell>
+              <TableCell className={cn(num, "text-muted-foreground")} data-testid={`stock-used-${r.code}`}>{r.used_qty ? qty(r.used_qty) : "—"}</TableCell>
+              <TableCell className={num} data-testid={`stock-closing-${r.code}`}>
+                <span
+                  className={cn(
+                    r.closing_qty <= 0 ? "text-red-400" : r.closing_qty <= 3 ? "text-amber-300" : "text-foreground",
+                  )}
+                >
+                  {qty(r.closing_qty)}
+                </span>
+              </TableCell>
+              <TableCell className={num} data-testid={`stock-investment-${r.code}`}>{m(r.investment_value)}</TableCell>
+              <TableCell className={num} data-testid={`stock-soldvalue-${r.code}`}>{m(r.sold_value)}</TableCell>
+              <TableCell className={cn(num, r.profit >= 0 ? "text-emerald-400" : "text-red-400")} data-testid={`stock-profit-${r.code}`}>
+                {m(r.profit)}
+              </TableCell>
+              <TableCell className={cn(num, "text-amber-300")} data-testid={`stock-discount-${r.code}`}>
+                {m(r.discount_given)}
+              </TableCell>
+              <TableCell className="text-right">
+                <div className="flex justify-end gap-1">
+                  <Button size="icon-sm" variant="ghost" onClick={() => onSell(r)} disabled={r.closing_qty <= 0} title="Record sale" data-testid={`stock-sell-${r.code}`}>
+                    <ShoppingCart className="size-4 text-emerald-400" />
+                  </Button>
+                  <Button size="icon-sm" variant="ghost" onClick={() => onEdit(r)} title="Edit" data-testid={`stock-edit-${r.code}`}>
+                    <Pencil className="size-4" />
+                  </Button>
+                  <Button size="icon-sm" variant="ghost" onClick={() => onDelete(r)} title="Delete" data-testid={`stock-delete-${r.code}`}>
+                    <Trash2 className="size-4 text-red-400" />
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+        {rows.length > 0 && (
+          <TableFooter>
+            <TableRow className="bg-muted/60 font-medium" data-testid="stock-totals-row">
+              <TableCell colSpan={2}>Totals · {rows.length} products</TableCell>
+              <TableCell className={num}>{qty(total((r) => r.in_qty))}</TableCell>
+              <TableCell colSpan={3} />
+              <TableCell className={num}>{qty(total((r) => r.sold_qty))}</TableCell>
+              <TableCell className={num}>{qty(total((r) => r.used_qty))}</TableCell>
+              <TableCell className={num}>{qty(total((r) => r.closing_qty))}</TableCell>
+              <TableCell className={num}>{m(total((r) => r.investment_value))}</TableCell>
+              <TableCell className={num}>{m(total((r) => r.sold_value))}</TableCell>
+              <TableCell className={cn(num, "text-emerald-400")}>{m(total((r) => r.profit))}</TableCell>
+              <TableCell className={cn(num, "text-amber-300")}>{m(total((r) => r.discount_given))}</TableCell>
+              <TableCell />
+            </TableRow>
+          </TableFooter>
+        )}
+      </Table>
+    </div>
+  );
+}

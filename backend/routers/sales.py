@@ -1,0 +1,63 @@
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from lib.auth import require_auth
+from lib.dates import today_iso
+from lib.db import db
+from lib.store import get_row
+from models.product import OkResult
+from models.sale import Sale, SaleCreate
+
+router = APIRouter(tags=["sales"], dependencies=[Depends(require_auth)])
+
+
+@router.get("/sales", response_model=list[Sale])
+async def list_sales(product_id: Optional[str] = None):
+    query = {"product_id": product_id} if product_id else {}
+    docs = await db.sales.find(query, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(5000)
+    return [Sale(**d) for d in docs]
+
+
+@router.post("/sales", response_model=Sale)
+async def create_sale(body: SaleCreate):
+    row = await get_row(body.product_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Product not found")
+    if body.qty > row.closing_qty + 1e-9:
+        raise HTTPException(status_code=400, detail=f"Only {row.closing_qty:g} left in stock for {row.code}")
+    mrp = row.mrp
+    if body.selling_price is not None:
+        price = body.selling_price
+    elif body.discount_pct is not None:
+        price = mrp * (1 - body.discount_pct / 100)
+    else:
+        price = mrp
+    price = round(price, 2)
+    revenue = round(price * body.qty, 2)
+    cost = round(row.base_cost * body.qty, 2)
+    sale = Sale(
+        product_id=row.id,
+        product_code=row.code,
+        product_name=row.name,
+        date=body.date or today_iso(),
+        qty=body.qty,
+        mrp=mrp,
+        selling_price=price,
+        discount_pct=round((mrp - price) / mrp * 100, 2) if mrp else 0,
+        discount_amount=round((mrp - price) * body.qty, 2),
+        revenue=revenue,
+        cost=cost,
+        profit=round(revenue - cost, 2),
+        note=body.note,
+    )
+    await db.sales.insert_one(sale.model_dump())
+    return sale
+
+
+@router.delete("/sales/{sale_id}", response_model=OkResult)
+async def delete_sale(sale_id: str):
+    res = await db.sales.delete_one({"id": sale_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Sale not found")
+    return OkResult(ok=True)

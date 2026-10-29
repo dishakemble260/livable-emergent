@@ -1,0 +1,199 @@
+{
+  "theme": {
+    "archetype": "ARCHETYPE 4: SWISS & HIGH-CONTRAST + PRECISION RETAIL",
+    "description": "High-density retail stock operations cockpit with clean crisp dark/light styling, tactical amber & emerald data accents, high contrast monochrome structure for intense numerical stock and MRP formula scanning."
+  },
+  "colors": {
+    "surfaces": [
+      {
+        "name": "page",
+        "kind": "solid",
+        "bg": "#0B0F17",
+        "on_bg": "#F1F5F9",
+        "on_bg_muted": "#94A3B8"
+      },
+      {
+        "name": "card_panel",
+        "kind": "solid",
+        "bg": "#111827",
+        "on_bg": "#F8FAFC",
+        "on_bg_muted": "#9CA3AF"
+      },
+      {
+        "name": "table_surface",
+        "kind": "solid",
+        "bg": "#0D131F",
+        "on_bg": "#F8FAFC",
+        "on_bg_muted": "#94A3B8"
+      },
+      {
+        "name": "table_row_alt",
+        "kind": "solid",
+        "bg": "#141C2E",
+        "on_bg": "#F8FAFC",
+        "on_bg_muted": "#9CA3AF"
+      },
+      {
+        "name": "kpi_emerald_card",
+        "kind": "solid",
+        "bg": "#06281E",
+        "on_bg": "#ECFDF5",
+        "on_bg_muted": "#6EE7B7"
+      },
+      {
+        "name": "kpi_amber_card",
+        "kind": "solid",
+        "bg": "#2A1805",
+        "on_bg": "#FEF3C7",
+        "on_bg_muted": "#FCD34D"
+      },
+      {
+        "name": "kpi_cyan_card",
+        "kind": "solid",
+        "bg": "#082333",
+        "on_bg": "#E0F2FE",
+        "on_bg_muted": "#7DD3FC"
+      },
+      {
+        "name": "inverse",
+        "kind": "solid",
+        "bg": "#F8FAFC",
+        "on_bg": "#0B0F17",
+        "on_bg_muted": "#475569"
+      },
+      {
+        "name": "glass_header",
+        "kind": "glass",
+        "contrast_against": "#131C2D",
+        "guarantee": "backdrop-blur-xl bg-[#0B0F17]/85 border-b border-[#1E293B]",
+        "on_bg": "#F8FAFC",
+        "on_bg_muted": "#94A3B8"
+      },
+      {
+        "name": "badge_success",
+        "kind": "solid",
+        "bg": "#064E3B",
+        "on_bg": "#6EE7B7",
+        "on_bg_muted": "#A7F3D0"
+      },
+      {
+        "name": "badge_warning",
+        "kind": "solid",
+        "bg": "#78350F",
+        "on_bg": "#FCD34D",
+        "on_bg_muted": "#FDE68A"
+      },
+      {
+        "name": "badge_info",
+        "kind": "solid",
+        "bg": "#0C4A6E",
+        "on_bg": "#7DD3FC",
+        "on_bg_muted": "#BAE6FD"
+      }
+    ],
+    "accent": "#2563EB",
+    "on_accent": "#FFFFFF",
+    "accent_emerald": "#10B981",
+    "on_accent_emerald": "#042F1A",
+    "accent_amber": "#F59E0B",
+    "on_accent_amber": "#451A03"
+  },
+  "typography": {
+    "font_family_heading": "Outfit Variable, sans-serif",
+    "font_family_body": "IBM Plex Sans, sans-serif",
+    "font_family_mono": "IBM Plex Mono, monospace",
+    "scale_px": {
+      "display": 48,
+      "h1": 36,
+      "h2": 28,
+      "h3": 20,
+      "body": 16,
+      "caption": 14
+    },
+    "rules": {
+      "headings": "Outfit Variable, tracking-tight, font-semibold or font-bold",
+      "numerical_data": "IBM Plex Mono font for currency values, product codes, stock quantities, and formula multipliers for alignment",
+      "body_text": "IBM Plex Sans, relaxed line-height for readability during inventory entry"
+    }
+  },
+  "entry_surfaces": {
+    "/": "Branded Tactical Inventory Dashboard — Hero KPI stats banner top, Quick Action toolbar (Scan Bill OCR / Excel Import / Quick Sale), Dense Live Stock Table with inline formula editing below",
+    "/login": "Branded PIN Access Screen — Minimal tactile PIN keypad with quick-switch operator bypass and system status telemetry"
+  },
+  "layouts": {
+    "dashboard_mode": "Bento Grid Mode B (High Density Grid for Inventory Analytics)",
+    "kpi_bar": "grid-cols-2 md:grid-cols-5 gap-3 mb-6",
+    "stock_table_container": "border border-border/70 rounded-xl bg-card overflow-hidden shadow-2xl",
+    "bill_scanner_panel": "split layout: left side drag/drop/camera viewfinder with image preview; right side extracted OCR items tabular review grid with live formula calculator",
+    "excel_importer_panel": "stepped wizard layout: file dropzone -> sheet column mapping preview -> duplicate/code resolution -> batch stock injection"
+  },
+  "key_components": [
+    {
+      "name": "PINAuthModal / PINScreen",
+      "path": "frontend/src/components/auth/PINScreen.tsx",
+      "description": "Secure quick PIN entry with keypads, clear button, error feedback, and preset test pins (e.g. 1234 / 8888)."
+    },
+    {
+      "name": "DashboardKPIRow",
+      "path": "frontend/src/components/dashboard/DashboardKPIRow.tsx",
+      "description": "Dense high-impact metrics cards: Total Investment Value, Sold Stock Value, Realized Profit, Total Discounts Given, and Active Closing Stock Units."
+    },
+    {
+      "name": "BillOCRScanner",
+      "path": "frontend/src/components/bills/BillOCRScanner.tsx",
+      "description": "Full bill scanning suite. Model selector (Gemini 3 Flash, GPT-5.2, Claude Sonnet 4.5), file upload/camera snapshot, real OCR processing via backend LLM vision API, and review spreadsheet table to assign unique codes, base cost, GST, Margin %, Multiplier, and auto-calculated MRP."
+    },
+    {
+      "name": "ExcelStockImporter",
+      "path": "frontend/src/components/import/ExcelStockImporter.tsx",
+      "description": "Drag-and-drop Excel (.xlsx, .xls, .csv) parser with auto-column matching (Code, Item Name, Base Cost, Opening Qty, MRP, Multiplier, GST), live preview table, and bulk upload button."
+    },
+    {
+      "name": "StockMaintenanceTable",
+      "path": "frontend/src/components/stock/StockMaintenanceTable.tsx",
+      "description": "The core stock command table with columns: Product Code (editable), Item Name, Opening Qty, Base Cost, Formula Badge (Multiplier vs GST+Margin), MRP (Live/Override badge), Sold Qty, Closing Stock, Investment Value (Base × Qty), Sold Value (Actual selling revenue), Total Profit (Sold Value - Cost of sold), Discount Given (MRP - Selling Price) × Sold Qty. Includes Quick Sell action button and Quick Edit modal."
+    },
+    {
+      "name": "SalesLogManager",
+      "path": "frontend/src/components/sales/SalesLogManager.tsx",
+      "description": "Dedicated sales entry register: product picker, sold quantity, sold date, customer reference, selling price vs MRP discount calculator, and chronologically searchable sales history."
+    },
+    {
+      "name": "PricingSettingsDialog",
+      "path": "frontend/src/components/settings/PricingSettingsDialog.tsx",
+      "description": "Store-wide configuration for Default Formula Mode ('MULTIPLIER' vs 'GST_MARGIN'), Default GST% (e.g., 18%), Default Margin% (e.g., 25%), Default Multiplier (e.g., 1.45), Product Code Prefix (e.g., 'PRD-'), and Currency symbol."
+    }
+  ],
+  "mrp_calculation_rules": {
+    "mode_multiplier": "MRP = Base Cost * Multiplier",
+    "mode_gst_margin": "Base With GST = Base Cost * (1 + GST% / 100); MRP = Base With GST * (1 + Margin% / 100) OR Base Cost * (1 + (GST% + Margin%) / 100) with configurable formula toggles",
+    "override_mode": "User can click 'Custom MRP' to freeze an exact fixed MRP or revert back to 'Auto Calculated Formula'",
+    "stock_metrics": {
+      "closing_stock": "Opening Qty (or Cumulative Purchases) - Total Sold Qty",
+      "investment_value": "Base Cost * Total Inward/Opening Qty",
+      "sold_value": "Sum of (Selling Price * Sold Qty)",
+      "profit": "Sold Value - (Base Cost * Sold Qty)",
+      "discount_given": "Sum of ((MRP - Selling Price) * Sold Qty) for all discounted sales"
+    }
+  },
+  "motion": {
+    "transitions": "transition-colors duration-150 ease-out, opacity 0.2s ease",
+    "kpi_entrance": "staggered fade-up motion animations for dashboard load",
+    "scanner_laser": "subtle scanning glowing border beam across the OCR viewfinder during processing"
+  },
+  "accessibility": {
+    "wcag_level": "WCAG AA compliant",
+    "contrast_ratio": "4.5:1 minimum on all data cells and interactive control labels",
+    "keyboard_navigation": "Full tab navigation through table cells and form inputs with visible focus rings",
+    "testing_attributes": "All buttons, inputs, modal triggers, table row actions, and KPI values MUST include descriptive data-testid attributes (e.g. data-testid='upload-bill-btn', data-testid='stock-row-PRD-0001', data-testid='kpi-total-profit')."
+  },
+  "instructions_to_main_agent": [
+    "1. Setup standard high-contrast dark theme in frontend/src/index.css using Outfit Variable for headings and IBM Plex Mono for financial/stock numbers.",
+    "2. Implement backend FastAPI endpoints for: /api/stock (CRUD, inline update, bulk import), /api/bills/ocr (handles image upload + LLM vision structured extraction with model picker), /api/import/excel (parses uploaded excel/csv with openpyxl/pandas), /api/sales (record sale, quick sell from table, sales logs), and /api/settings (store formula defaults & prefix).",
+    "3. Seed rich default stock items with varied base costs, formula multipliers, GST rates, sold quantities, and realistic profit/discount numbers so the dashboard is immediately interactive.",
+    "4. Provide camera capture and sample bill pre-sets (e.g., Electronics Invoice, Wholesale Grocery Invoice, Apparel Supply Bill) so users can test OCR extraction instantly in one click even without a physical bill.",
+    "5. Ensure table supports instant inline editing of Base Cost, Multiplier, Sold Qty, and Custom MRP with auto-recalculation of all columns in real time.",
+    "6. Verify export to Excel/CSV feature so users can download their calculated closing stock and profit sheets.",
+    "7. Include PIN protection modal (e.g. PIN 1234) with quick bypass toggle for seamless evaluation."
+  ]
+}

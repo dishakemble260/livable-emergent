@@ -1,0 +1,185 @@
+import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { NumInput } from "@/components/NumInput";
+import { PricingFields } from "@/components/PricingFields";
+import { apiPatch, apiPost } from "@/lib/api";
+import { DIVISION_LABELS, DIVISION_UNIT, DIVISIONS, KIND_LABELS, UNITS } from "@/lib/divisions";
+import { errorMessage, money } from "@/lib/format";
+import { computeMrp } from "@/lib/pricing";
+import { invalidateStock } from "@/lib/queries";
+import type { Division, Kind, ProductInput, Settings, StockRow } from "@/lib/types";
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  product: StockRow | null; // null = create
+  settings: Settings;
+  defaults?: Partial<ProductInput>; // prefill for create (e.g. a raw material in Manufacturing)
+}
+
+export function ProductDialog({ open, onOpenChange, product, settings, defaults }: Props) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl" data-testid="product-dialog">
+        {open && (
+          <ProductForm key={product?.id ?? "new"} product={product} defaults={defaults} settings={settings} onDone={() => onOpenChange(false)} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function toInput(p: StockRow | null, defaults?: Partial<ProductInput>): ProductInput {
+  return {
+    code: p?.code ?? "",
+    item_code: p?.item_code ?? "",
+    name: p?.name ?? "",
+    in_qty: p?.in_qty ?? 0,
+    base_cost: p?.base_cost ?? 0,
+    pricing_mode: p?.pricing_mode ?? "default",
+    gst_pct: p?.gst_pct ?? null,
+    margin_pct: p?.margin_pct ?? null,
+    multiplier: p?.multiplier ?? null,
+    fixed_mrp: p?.fixed_mrp ?? null,
+    division: p?.division ?? "trade",
+    unit: p?.unit ?? "pcs",
+    kind: p?.kind ?? "goods",
+    ...(p ? {} : defaults),
+  };
+}
+
+function ProductForm({ product, defaults, settings, onDone }: { product: StockRow | null; defaults?: Partial<ProductInput>; settings: Settings; onDone: () => void }) {
+  const [form, setForm] = useState<ProductInput>(() => toInput(product, defaults));
+  const set = (patch: Partial<ProductInput>) => setForm((f) => ({ ...f, ...patch }));
+  const { mrp, label } = computeMrp(form, settings);
+
+  const save = useMutation({
+    mutationFn: () =>
+      product ? apiPatch<StockRow>(`/products/${product.id}`, form) : apiPost<StockRow>("/products", form),
+    onSuccess: async (row) => {
+      toast.success(product ? `Updated ${row.code}` : `Added ${row.code}`);
+      await invalidateStock();
+      onDone();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim()) return void toast.error("Product name is required");
+    if (product && !form.code.trim()) return void toast.error("Code cannot be empty");
+    save.mutate();
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-5">
+      <DialogHeader>
+        <DialogTitle className="font-heading text-xl">{product ? `Edit ${product.code}` : "Add product"}</DialogTitle>
+        <DialogDescription>
+          Pick how the MRP is worked out — store default, your own formula, or a fixed MRP.
+        </DialogDescription>
+      </DialogHeader>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="pf-code">Unique code</Label>
+          <Input
+            id="pf-code"
+            value={form.code}
+            onChange={(e) => set({ code: e.target.value })}
+            placeholder={product ? "" : "Auto (e.g. PRD-0007)"}
+            className="font-mono"
+            data-testid="product-code-input"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pf-item">Item / supplier code</Label>
+          <Input id="pf-item" value={form.item_code} onChange={(e) => set({ item_code: e.target.value })} className="font-mono" data-testid="product-itemcode-input" />
+        </div>
+        <div className="col-span-2 space-y-1.5">
+          <Label htmlFor="pf-name">Product name</Label>
+          <Input id="pf-name" value={form.name} onChange={(e) => set({ name: e.target.value })} data-testid="product-name-input" />
+        </div>
+        <div className="space-y-1.5">
+          <Label>Division</Label>
+          <Select
+            value={form.division}
+            onValueChange={(v: string) => {
+              const dv = v as Division;
+              set({ division: dv, unit: product ? form.unit : DIVISION_UNIT[dv], kind: dv === "manufacturing" ? (form.kind === "goods" ? "raw_material" : form.kind) : "goods" });
+            }}
+          >
+            <SelectTrigger className="w-full" data-testid="product-division-select">
+              <SelectValue>{(v) => DIVISION_LABELS[v as Division]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {DIVISIONS.map((d) => (
+                <SelectItem key={d} value={d} data-testid={`product-division-${d}`}>{DIVISION_LABELS[d]}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Unit</Label>
+          <Select value={form.unit} onValueChange={(v: string) => set({ unit: v })}>
+            <SelectTrigger className="w-full" data-testid="product-unit-select">
+              <SelectValue>{(v) => String(v)}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {Array.from(new Set([...UNITS, form.unit])).map((u) => (
+                <SelectItem key={u} value={u} data-testid={`product-unit-${u}`}>{u}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {form.division === "manufacturing" && (
+          <div className="col-span-2 space-y-1.5">
+            <Label>Item type</Label>
+            <Select value={form.kind} onValueChange={(v: string) => set({ kind: v as Kind })}>
+              <SelectTrigger className="w-full" data-testid="product-kind-select">
+                <SelectValue>{(v) => KIND_LABELS[v as Kind]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {(["raw_material", "finished", "goods"] as Kind[]).map((k) => (
+                  <SelectItem key={k} value={k} data-testid={`product-kind-${k}`}>{KIND_LABELS[k]}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {form.kind === "finished" && (
+              <p className="text-xs text-muted-foreground">Stock and base cost are filled in automatically by production batches.</p>
+            )}
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <Label htmlFor="pf-qty">Stock in ({form.unit})</Label>
+          <NumInput id="pf-qty" value={form.in_qty} onChange={(v) => set({ in_qty: v ?? 0 })} data-testid="product-qty-input" />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pf-cost">Base cost / {form.unit}</Label>
+          <NumInput id="pf-cost" value={form.base_cost} onChange={(v) => set({ base_cost: v ?? 0 })} data-testid="product-cost-input" />
+        </div>
+      </div>
+      <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-4">
+        <Label>MRP formula</Label>
+        <PricingFields value={form} onChange={set} settings={settings} testid="product-pricing" />
+        <div className="flex items-baseline justify-between border-t border-border pt-3">
+          <span className="text-xs text-muted-foreground" data-testid="product-formula-label">{label}</span>
+          <span className="font-mono text-2xl font-medium tabular-nums" data-testid="product-mrp-preview">
+            {money(mrp, settings.currency)}
+          </span>
+        </div>
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onDone} data-testid="product-cancel-button">Cancel</Button>
+        <Button type="submit" disabled={save.isPending} data-testid="product-save-button">
+          {save.isPending ? "Saving…" : product ? "Save changes" : "Add product"}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
