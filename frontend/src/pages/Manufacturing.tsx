@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { NumInput } from "@/components/NumInput";
 import { ProductDialog } from "@/components/ProductDialog";
-import { apiDelete, apiPost } from "@/lib/api";
+import { apiDelete, apiPatch, apiPost } from "@/lib/api";
 import { errorMessage, money, qty } from "@/lib/format";
 import { computeMrp } from "@/lib/pricing";
 import { invalidateStock, useProduction, useProducts, useSettings, useToday } from "@/lib/queries";
@@ -216,7 +216,35 @@ function ProductionForm({ products, settings, today }: { products: StockRow[]; s
   const [overhead, setOverhead] = useState<number | null>(0);
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
+  const [auto, setAuto] = useState(true);
   const m = (n: number) => money(n, settings.currency);
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+
+  const fillFromRecipe = (fid: string, q: number | null, force = false) => {
+    const r = products.find((p) => p.id === fid)?.recipe;
+    if (!r || (!auto && !force)) return;
+    setAuto(true);
+    setLines(r.materials.map((ml) => ({ key: `m${k++}`, product_id: ml.product_id, qty: q ? r3(ml.qty_per_unit * q) : null })));
+    setLabour(q ? Math.round(r.labour_per_unit * q * 100) / 100 : 0);
+    setOverhead(q ? Math.round(r.overhead_per_unit * q * 100) / 100 : 0);
+  };
+  const saveRecipe = useMutation({
+    mutationFn: () => {
+      const q = qtyProduced ?? 0;
+      return apiPatch<StockRow>(`/products/${finishedId}`, {
+        recipe: {
+          materials: lines.filter((l) => l.product_id && (l.qty ?? 0) > 0).map((l) => ({ product_id: l.product_id, qty_per_unit: r3((l.qty ?? 0) / q) })),
+          labour_per_unit: Math.round(((labour ?? 0) / q) * 100) / 100,
+          overhead_per_unit: Math.round(((overhead ?? 0) / q) * 100) / 100,
+        },
+      });
+    },
+    onSuccess: async (p) => {
+      toast.success(`Recipe saved for ${p.code} — next time just enter the units`);
+      await invalidateStock();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
 
   const finishedList = products.filter((p) => p.kind === "finished");
   const materialList = products
@@ -267,7 +295,7 @@ function ProductionForm({ products, settings, today }: { products: StockRow[]; s
         <div className="grid gap-3 sm:grid-cols-[1fr_140px_160px]">
           <div className="space-y-1.5">
             <Label>Finished product</Label>
-            <Select value={finishedId} onValueChange={(v: string) => setFinishedId(v)}>
+            <Select value={finishedId} onValueChange={(v: string) => { setFinishedId(v); fillFromRecipe(v, qtyProduced, true); }}>
               <SelectTrigger className="w-full" data-testid="production-finished-select">
                 <SelectValue>{(v) => { const p = products.find((x) => x.id === v); return p ? `${p.code} · ${p.name}` : "Choose…"; }}</SelectValue>
               </SelectTrigger>
@@ -279,7 +307,13 @@ function ProductionForm({ products, settings, today }: { products: StockRow[]; s
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="pr-qty">Units produced</Label>
-            <NumInput id="pr-qty" value={qtyProduced} onChange={setQtyProduced} data-testid="production-qty-input" />
+            <NumInput id="pr-qty" value={qtyProduced} onChange={(v) => { setQtyProduced(v); fillFromRecipe(finishedId, v); }} data-testid="production-qty-input" />
+            {finished?.recipe && (
+              <p className="text-[11px] text-emerald-300" data-testid="production-recipe-hint">
+                {auto ? "Filled from recipe" : "Edited — "}
+                {!auto && <button type="button" className="underline" onClick={() => fillFromRecipe(finishedId, qtyProduced, true)} data-testid="production-refill-recipe">refill from recipe</button>}
+              </p>
+            )}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="pr-date">Date</Label>
@@ -293,7 +327,7 @@ function ProductionForm({ products, settings, today }: { products: StockRow[]; s
             const over = p ? (l.qty ?? 0) > p.closing_qty : false;
             return (
               <div key={l.key} className="flex flex-wrap items-center gap-2" data-testid={`production-material-row-${i}`}>
-                <Select value={l.product_id} onValueChange={(v: string) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product_id: v } : x)))}>
+                <Select value={l.product_id} onValueChange={(v: string) => { setAuto(false); setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product_id: v } : x))); }}>
                   <SelectTrigger className="min-w-[240px] flex-1" data-testid={`production-material-select-${i}`}>
                     <SelectValue>{(v) => { const x = products.find((pp) => pp.id === v); return x ? `${x.code} · ${x.name}` : "Choose material…"; }}</SelectValue>
                   </SelectTrigger>
@@ -305,7 +339,7 @@ function ProductionForm({ products, settings, today }: { products: StockRow[]; s
                     ))}
                   </SelectContent>
                 </Select>
-                <NumInput value={l.qty} onChange={(v) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: v } : x)))} placeholder="Qty" className={cn("w-[100px]", over && "border-red-500")} data-testid={`production-material-qty-${i}`} />
+                <NumInput value={l.qty} onChange={(v) => { setAuto(false); setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: v } : x))); }} placeholder="Qty" className={cn("w-[100px]", over && "border-red-500")} data-testid={`production-material-qty-${i}`} />
                 <span className="w-10 text-xs text-muted-foreground">{p?.unit ?? ""}</span>
                 <span className="w-24 text-right font-mono text-xs tabular-nums">{p ? m(p.base_cost * (l.qty ?? 0)) : ""}</span>
                 <Button type="button" size="icon-sm" variant="ghost" onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : ls))} data-testid={`production-material-remove-${i}`}>
@@ -317,6 +351,17 @@ function ProductionForm({ products, settings, today }: { products: StockRow[]; s
           })}
           <Button type="button" size="sm" variant="outline" onClick={() => setLines((ls) => [...ls, newLine()])} data-testid="production-add-material-button">
             <Plus className="size-4" /> Add material
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="ml-2 text-emerald-300"
+            disabled={!finishedId || !qtyProduced || !lines.some((l) => l.product_id && (l.qty ?? 0) > 0) || saveRecipe.isPending}
+            onClick={() => saveRecipe.mutate()}
+            data-testid="production-save-recipe-button"
+          >
+            Save as recipe (per unit)
           </Button>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">

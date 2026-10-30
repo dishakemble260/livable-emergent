@@ -13,6 +13,18 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class RecipeLine(BaseModel):
+    product_id: str
+    qty_per_unit: float = Field(gt=0)
+
+
+class Recipe(BaseModel):
+    """Materials (and labour/overhead) needed to make ONE unit of a finished product."""
+    materials: list[RecipeLine] = Field(min_length=1)
+    labour_per_unit: float = Field(0, ge=0)
+    overhead_per_unit: float = Field(0, ge=0)
+
+
 class ProductInput(BaseModel):
     code: str = Field("", max_length=40)
     item_code: str = Field("", max_length=60)
@@ -27,6 +39,8 @@ class ProductInput(BaseModel):
     division: Division = "trade"
     unit: str = Field("pcs", min_length=1, max_length=12)
     kind: Kind = "goods"
+    roll_sqft: Optional[float] = Field(None, gt=0)  # wallpaper: sqft covered by one roll
+    recipe: Optional[Recipe] = None  # finished products: per-unit bill of materials
 
     @field_validator("code", "item_code", "name")
     @classmethod
@@ -48,6 +62,8 @@ class ProductUpdate(BaseModel):
     division: Optional[Division] = None
     unit: Optional[str] = Field(None, min_length=1, max_length=12)
     kind: Optional[Kind] = None
+    roll_sqft: Optional[float] = Field(None, gt=0)
+    recipe: Optional[Recipe] = None
 
 
 class Product(ProductInput):

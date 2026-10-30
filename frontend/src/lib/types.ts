@@ -13,6 +13,11 @@ export interface Settings {
   round_mrp: boolean;
   code_prefix: string;
   currency: string;
+  report_email: string;
+  monthly_report_enabled: boolean;
+  shop_name: string;
+  shop_phone: string;
+  shop_address: string;
 }
 
 export interface Today {
@@ -22,6 +27,17 @@ export interface Today {
 // models/product.py
 export type Division = "trade" | "fabric" | "wallpaper" | "manufacturing";
 export type Kind = "goods" | "raw_material" | "finished";
+
+export interface RecipeLine {
+  product_id: string;
+  qty_per_unit: number;
+}
+
+export interface Recipe {
+  materials: RecipeLine[];
+  labour_per_unit: number;
+  overhead_per_unit: number;
+}
 
 export interface ProductInput {
   code: string;
@@ -37,6 +53,8 @@ export interface ProductInput {
   division: Division;
   unit: string;
   kind: Kind;
+  roll_sqft?: number | null;
+  recipe?: Recipe | null;
 }
 
 export type ProductUpdate = Partial<ProductInput>;
@@ -110,6 +128,7 @@ export interface Sale {
   cost: number;
   profit: number;
   note: string;
+  order_id: string;
   created_at: string;
 }
 
@@ -175,6 +194,7 @@ export interface ServiceJob extends ServiceCreate {
   discount_amount: number;
   amount: number;
   profit: number;
+  order_id: string;
   created_at: string;
 }
 
@@ -296,5 +316,81 @@ export interface InsightRun {
   question: string;
   status: "running" | "done";
   answers: InsightAnswer[];
+  kind: "manual" | "monthly";
+  period: string;
+  email_to: string;
+  email_status: string;
   created_at: string;
+}
+
+export interface MonthlyTrigger {
+  started: boolean;
+  period: string;
+  run_id: string;
+  message: string;
+}
+
+// customer bills
+export interface OrderGoodsIn {
+  product_id: string;
+  qty: number;
+  discount_pct: number;
+}
+
+export interface OrderServiceIn {
+  division: ServiceDivision;
+  service_type: string;
+  qty: number;
+  unit: string;
+  rate: number;
+  discount_pct: number;
+  labour_cost: number;
+  note: string;
+}
+
+export interface OrderCreate {
+  customer_name: string;
+  customer_phone: string;
+  date?: string | null;
+  goods: OrderGoodsIn[];
+  services: OrderServiceIn[];
+  advance_paid: number;
+  note: string;
+}
+
+export interface OrderLine {
+  kind: "goods" | "service";
+  ref_id: string;
+  code: string;
+  description: string;
+  qty: number;
+  unit: string;
+  rate: number;
+  discount_pct: number;
+  discount_amount: number;
+  amount: number;
+}
+
+export interface Order {
+  id: string;
+  bill_no: string;
+  date: string;
+  customer_name: string;
+  customer_phone: string;
+  lines: OrderLine[];
+  goods_total: number;
+  service_total: number;
+  discount_total: number;
+  grand_total: number;
+  advance_paid: number;
+  balance: number;
+  note: string;
+  created_at: string;
+}
+
+/** Frontend-only: router state used to prefill a new bill (e.g. from the wallpaper calculator). */
+export interface OrderPrefill {
+  goods?: OrderGoodsIn[];
+  services?: OrderServiceIn[];
+  note?: string;
 }

@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Brain, Loader2, Sparkles } from "lucide-react";
+import { Brain, CalendarClock, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPost } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { keys, useInsightHistory } from "@/lib/queries";
+import { keys, useInsightHistory, useSettings } from "@/lib/queries";
 import { queryClient } from "@/lib/queryClient";
-import type { InsightModel, InsightRun } from "@/lib/types";
+import type { InsightModel, InsightRun, MonthlyTrigger } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const MODELS: { id: InsightModel; label: string; hint: string }[] = [
@@ -57,6 +57,17 @@ export default function Insights() {
   }, [doneId]);
 
   const toggle = (id: InsightModel, on: boolean) => setModels((ms) => (on ? [...new Set([...ms, id])] : ms.filter((m) => m !== id)));
+  const { settings } = useSettings();
+  const monthly = useMutation({
+    mutationFn: () => apiPost<MonthlyTrigger>("/insights/monthly/run-now", {}),
+    onSuccess: (t) => {
+      if (!t.started) return void toast.info(t.message);
+      setRunId(t.run_id);
+      toast.success(`Monthly review for ${t.period} started${settings.report_email ? ` — it will be emailed to ${settings.report_email}` : ""}`);
+      void queryClient.invalidateQueries({ queryKey: keys.insights, exact: true });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
 
   return (
     <div className="space-y-6">
@@ -66,6 +77,23 @@ export default function Insights() {
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           Your stock, sales, services, production, expenses and P&amp;L go to the selected AI models. Compare their advice side by side.
         </p>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-sky-500/25 bg-[#082333]/60 p-4" data-testid="monthly-review-card">
+        <div className="flex items-start gap-3">
+          <CalendarClock className="mt-0.5 size-5 text-sky-300" />
+          <div>
+            <p className="font-medium">Monthly AI review — 1st of every month, 9:00 AM</p>
+            <p className="text-sm text-muted-foreground" data-testid="monthly-review-status">
+              {settings.monthly_report_enabled
+                ? `Opus 5.5, Sonnet 5.5 and GPT-6 Luna review last month vs the month before${settings.report_email ? ` · emailed to ${settings.report_email}` : " · saved here (no email set in Settings)"}`
+                : "Turned off in Settings"}
+            </p>
+          </div>
+        </div>
+        <Button variant="secondary" disabled={monthly.isPending || running} onClick={() => monthly.mutate()} data-testid="monthly-run-now-button">
+          {monthly.isPending ? "Starting…" : "Run last month's review now"}
+        </Button>
       </div>
 
       <div className="grid gap-5 rounded-xl border border-border bg-card p-5 lg:grid-cols-[1fr_320px]">
@@ -112,6 +140,12 @@ export default function Insights() {
       {current && (
         <section className="space-y-3" data-testid="insight-results">
           <p className="text-sm text-muted-foreground">
+            {current.kind === "monthly" && (
+              <span className="mr-2 rounded border border-sky-500/40 px-1.5 py-0.5 text-xs text-sky-300" data-testid="insight-monthly-badge">
+                Monthly · {current.period}
+                {current.email_status ? ` · email ${current.email_status}` : current.status === "running" ? " · email after all 3 finish" : ""}
+              </span>
+            )}
             <span className="font-medium text-foreground">Question:</span> {current.question}
           </p>
           <div className={cn("grid gap-4", current.answers.length === 2 && "lg:grid-cols-2", current.answers.length === 3 && "lg:grid-cols-3")}>
@@ -157,9 +191,9 @@ export default function Insights() {
                 className={cn("flex w-full items-center justify-between gap-4 px-4 py-3 text-left text-sm transition-colors duration-150 hover:bg-muted/40", runId === h.id && "bg-muted/40")}
                 data-testid={`insight-history-${h.id}`}
               >
-                <span className="line-clamp-1">{h.question}</span>
+                <span className="line-clamp-1">{h.kind === "monthly" ? `Monthly review · ${h.period}${h.email_status ? ` · email ${h.email_status}` : ""}` : h.question}</span>
                 <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                  {new Date(h.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} · {h.answers.map((a) => MODELS.find((m) => m.id === a.model)?.label.split(" ").pop()).join(", ")}
+                  {new Date(h.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} · {h.answers.map((a) => ({ opus: "Opus", sonnet: "Sonnet", luna: "Luna" })[a.model]).join(", ")}
                 </span>
               </button>
             ))}

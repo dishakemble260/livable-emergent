@@ -48,6 +48,7 @@ function PricingForm({ initial }: { initial: Settings }) {
     { base_cost: 100, pricing_mode: "default", gst_pct: null, margin_pct: null, multiplier: null, fixed_mrp: null },
     s,
   );
+  const emailOk = !s.report_email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.report_email);
 
   const save = useMutation({
     mutationFn: () => apiPut<Settings>("/settings", s),
@@ -63,6 +64,7 @@ function PricingForm({ initial }: { initial: Settings }) {
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        if (!emailOk) return void toast.error("Enter a valid email address for the monthly review");
         save.mutate();
       }}
       className="space-y-6 rounded-xl border border-border bg-card p-6"
@@ -108,6 +110,29 @@ function PricingForm({ initial }: { initial: Settings }) {
         <div className="space-y-1.5">
           <Label htmlFor="st-cur">Currency symbol</Label>
           <Input id="st-cur" value={s.currency} onChange={(e) => set({ currency: e.target.value })} className="font-mono" data-testid="settings-currency-input" />
+        </div>
+        <div className="border-t border-border pt-4 sm:col-span-2">
+          <h3 className="font-heading text-base font-semibold">Bills &amp; monthly review</h3>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="st-shop">Shop name (on bills)</Label>
+          <Input id="st-shop" value={s.shop_name} onChange={(e) => set({ shop_name: e.target.value })} data-testid="settings-shop-name-input" />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="st-shop-phone">Shop phone</Label>
+          <Input id="st-shop-phone" value={s.shop_phone} onChange={(e) => set({ shop_phone: e.target.value })} data-testid="settings-shop-phone-input" />
+        </div>
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label htmlFor="st-shop-addr">Shop address</Label>
+          <Input id="st-shop-addr" value={s.shop_address} onChange={(e) => set({ shop_address: e.target.value })} data-testid="settings-shop-address-input" />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="st-email">Monthly review email</Label>
+          <Input id="st-email" type="email" value={s.report_email} onChange={(e) => set({ report_email: e.target.value.trim() })} placeholder="Leave empty to only save in the app" data-testid="settings-report-email-input" />
+        </div>
+        <div className="flex items-end gap-2 pb-2">
+          <Checkbox id="st-monthly" checked={s.monthly_report_enabled} onCheckedChange={(c) => set({ monthly_report_enabled: c === true })} data-testid="settings-monthly-checkbox" />
+          <Label htmlFor="st-monthly">Run the AI review on the 1st of every month</Label>
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-4">

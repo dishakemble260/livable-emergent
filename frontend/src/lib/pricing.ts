@@ -57,4 +57,9 @@ export const DEFAULT_SETTINGS: Settings = {
   round_mrp: true,
   code_prefix: "PRD-",
   currency: "₹",
+  report_email: "",
+  monthly_report_enabled: true,
+  shop_name: "Bill2Stock",
+  shop_phone: "",
+  shop_address: "",
 };

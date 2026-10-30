@@ -13,6 +13,11 @@ class Settings(BaseModel):
     round_mrp: bool = True
     code_prefix: str = Field("PRD-", min_length=1, max_length=12)
     currency: str = Field("₹", min_length=1, max_length=4)
+    report_email: str = Field("", max_length=120)  # monthly AI review recipient ("" = in-app only)
+    monthly_report_enabled: bool = True
+    shop_name: str = Field("Bill2Stock", min_length=1, max_length=80)  # printed on customer bills
+    shop_phone: str = Field("", max_length=20)
+    shop_address: str = Field("", max_length=200)
 
 
 class Today(BaseModel):

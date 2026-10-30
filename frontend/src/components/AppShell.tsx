@@ -1,6 +1,6 @@
 import { NavLink, Navigate, Outlet } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Boxes, Brain, Factory, FileSpreadsheet, LogOut, Receipt, ScanLine, Scissors, Settings2, Wallet } from "lucide-react";
+import { BarChart3, Boxes, Brain, Factory, FileSpreadsheet, FileText, LogOut, Receipt, ScanLine, Scissors, Settings2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiGet } from "@/lib/api";
 import { keys, useToday } from "@/lib/queries";
@@ -13,6 +13,7 @@ const NAV = [
   { to: "/scan", label: "Scan Bill", icon: ScanLine, testid: "nav-scan" },
   { to: "/import", label: "Import Excel", icon: FileSpreadsheet, testid: "nav-import" },
   { to: "/sales", label: "Sales", icon: Receipt, testid: "nav-sales" },
+  { to: "/orders", label: "Bills", icon: FileText, testid: "nav-orders" },
   { to: "/services", label: "Services", icon: Scissors, testid: "nav-services" },
   { to: "/manufacturing", label: "Manufacturing", icon: Factory, testid: "nav-manufacturing" },
   { to: "/expenses", label: "Expenses", icon: Wallet, testid: "nav-expenses" },
@@ -28,7 +29,7 @@ export default function AppShell() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-xl print:hidden">
         <div className="mx-auto flex max-w-[1600px] items-center gap-4 px-4 py-3 md:px-8">
           <NavLink to="/" className="flex items-center gap-2.5" data-testid="brand-link">
             <span className="grid size-8 place-items-center rounded-md bg-primary font-heading text-sm font-bold text-primary-foreground">

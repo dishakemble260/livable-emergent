@@ -29,4 +29,5 @@ class Sale(BaseModel):
     cost: float
     profit: float
     note: str = ""
+    order_id: str = ""  # set when the sale belongs to a customer bill
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())

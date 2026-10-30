@@ -6,10 +6,14 @@ import ImportExcel from "@/pages/ImportExcel";
 import Insights from "@/pages/Insights";
 import Login from "@/pages/Login";
 import Manufacturing from "@/pages/Manufacturing";
+import OrderBill from "@/pages/OrderBill";
+import OrderForm from "@/pages/OrderForm";
+import Orders from "@/pages/Orders";
 import Reports from "@/pages/Reports";
 import Sales from "@/pages/Sales";
 import ScanBill from "@/pages/ScanBill";
 import Services from "@/pages/Services";
+import WallpaperCalc from "@/pages/WallpaperCalc";
 import SettingsPage from "@/pages/SettingsPage";
 import StockPage from "@/pages/StockPage";
 
@@ -25,6 +29,10 @@ export default function App() {
           <Route path="/import" element={<ImportExcel />} />
           <Route path="/sales" element={<Sales />} />
           <Route path="/services" element={<Services />} />
+          <Route path="/orders" element={<Orders />} />
+          <Route path="/orders/new" element={<OrderForm />} />
+          <Route path="/orders/:id" element={<OrderBill />} />
+          <Route path="/wallpaper-calc" element={<WallpaperCalc />} />
           <Route path="/manufacturing" element={<Manufacturing />} />
           <Route path="/expenses" element={<Expenses />} />
           <Route path="/reports" element={<Reports />} />

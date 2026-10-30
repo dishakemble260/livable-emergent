@@ -50,6 +50,7 @@ function toInput(p: StockRow | null, defaults?: Partial<ProductInput>): ProductI
     division: p?.division ?? "trade",
     unit: p?.unit ?? "pcs",
     kind: p?.kind ?? "goods",
+    roll_sqft: p?.roll_sqft ?? null,
     ...(p ? {} : defaults),
   };
 }
@@ -153,6 +154,12 @@ function ProductForm({ product, defaults, settings, onDone }: { product: StockRo
             {form.kind === "finished" && (
               <p className="text-xs text-muted-foreground">Stock and base cost are filled in automatically by production batches.</p>
             )}
+          </div>
+        )}
+        {form.division === "wallpaper" && (
+          <div className="col-span-2 space-y-1.5">
+            <Label htmlFor="pf-roll">One roll covers (sqft) — optional</Label>
+            <NumInput id="pf-roll" value={form.roll_sqft ?? null} onChange={(v) => set({ roll_sqft: v })} placeholder="e.g. 57 — leave empty if you sell only by sqft" data-testid="product-roll-input" />
           </div>
         )}
         <div className="space-y-1.5">

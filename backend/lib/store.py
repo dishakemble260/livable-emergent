@@ -1,5 +1,6 @@
 """Shared data helpers: settings lookup, stock-row assembly, product-code sequence."""
 
+import os
 import re
 from typing import Optional
 
@@ -11,7 +12,8 @@ from models.settings import Settings
 
 async def get_settings() -> Settings:
     doc = await db.settings.find_one({"id": "global"}, {"_id": 0})
-    return Settings(**doc) if doc else Settings()
+    # report_email falls back to REPORT_EMAIL until the owner saves Settings
+    return Settings(**{"report_email": os.environ.get("REPORT_EMAIL", ""), **(doc or {})})
 
 
 async def sold_aggregates(product_id: Optional[str] = None) -> dict[str, dict]:

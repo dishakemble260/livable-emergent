@@ -184,3 +184,9 @@ input[type="number"].no-spin {
     linear-gradient(to bottom, rgb(148 163 184 / 0.06) 1px, transparent 1px);
   background-size: 32px 32px;
 }
+
+@media print {
+  html, body { background: #ffffff !important; }
+  main { padding: 0 !important; max-width: none !important; }
+  [data-sonner-toaster] { display: none !important; }
+}

@@ -35,7 +35,9 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("materials.product_id", ASCENDING)], name="materials_product"),
     ],
     "expenses": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("date", DESCENDING)], name="date")],
-    "insights": [IndexModel([("created_at", DESCENDING)], name="created_at")],
+    "insights": [IndexModel([("created_at", DESCENDING)], name="created_at"), IndexModel([("kind", ASCENDING), ("period", ASCENDING)], name="kind_period")],
+    "orders": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("bill_no", ASCENDING)], name="bill_no", unique=True)],
+    "cron_runs": [IndexModel([("run_id", ASCENDING)], name="run_id", unique=True)],
     "auth": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
 }
 

@@ -40,6 +40,7 @@ class ServiceJob(ServiceCreate):
     discount_amount: float
     amount: float
     profit: float
+    order_id: str = ""  # set when the job belongs to a customer bill
     created_at: str = Field(default_factory=_now)
 
 
@@ -162,4 +163,73 @@ class InsightRun(BaseModel):
     question: str
     status: Literal["running", "done"] = "running"
     answers: list[InsightAnswer]
+    kind: Literal["manual", "monthly"] = "manual"
+    period: str = ""  # monthly review: the YYYY-MM reviewed
+    email_to: str = ""
+    email_status: str = ""  # "", "sent", "skipped: …", "failed: …"
+    created_at: str = Field(default_factory=_now)
+
+
+class MonthlyTrigger(BaseModel):
+    started: bool
+    period: str
+    run_id: str = ""
+    message: str = ""
+
+
+# ---------- customer bills (goods + services on one bill) ----------
+class OrderGoodsIn(BaseModel):
+    product_id: str
+    qty: float = Field(gt=0)
+    discount_pct: float = Field(0, ge=0, le=100)
+
+
+class OrderServiceIn(BaseModel):
+    division: ServiceDivision = "fabric"
+    service_type: str = Field(min_length=1, max_length=60)
+    qty: float = Field(gt=0)
+    unit: str = Field("mtr", min_length=1, max_length=12)
+    rate: float = Field(ge=0)
+    discount_pct: float = Field(0, ge=0, le=100)
+    labour_cost: float = Field(0, ge=0)
+    note: str = Field("", max_length=200)
+
+
+class OrderCreate(BaseModel):
+    customer_name: str = Field(min_length=1, max_length=100)
+    customer_phone: str = Field("", max_length=20)
+    date: Optional[str] = None
+    goods: list[OrderGoodsIn] = []
+    services: list[OrderServiceIn] = []
+    advance_paid: float = Field(0, ge=0)
+    note: str = Field("", max_length=300)
+
+
+class OrderLine(BaseModel):
+    kind: Literal["goods", "service"]
+    ref_id: str  # sale id or service job id
+    code: str = ""
+    description: str
+    qty: float
+    unit: str
+    rate: float  # MRP per unit (goods) or rate per unit of work (service)
+    discount_pct: float
+    discount_amount: float
+    amount: float
+
+
+class Order(BaseModel):
+    id: str = Field(default_factory=_id)
+    bill_no: str
+    date: str
+    customer_name: str
+    customer_phone: str = ""
+    lines: list[OrderLine]
+    goods_total: float
+    service_total: float
+    discount_total: float
+    grand_total: float
+    advance_paid: float
+    balance: float
+    note: str = ""
     created_at: str = Field(default_factory=_now)
