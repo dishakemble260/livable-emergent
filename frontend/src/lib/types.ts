@@ -60,6 +60,7 @@ export interface ProductInput {
   recipe?: Recipe | null;
   min_stock?: number | null;
   hsn?: string;
+  supplier?: string;
 }
 
 export type ProductUpdate = Partial<ProductInput>;
@@ -361,6 +362,7 @@ export interface OrderCreate {
   goods: OrderGoodsIn[];
   services: OrderServiceIn[];
   advance_paid: number;
+  advance_mode: PaymentMode;
   note: string;
   due_date: string;
   gst_invoice: boolean;
@@ -371,17 +373,21 @@ export interface OrderCreate {
 
 export type OrderStatus = "pending" | "ready" | "delivered";
 
+export type PaymentMode = "cash" | "upi" | "card" | "bank";
+
 export interface Payment {
   id: string;
   date: string;
   amount: number;
   note: string;
+  mode: PaymentMode;
 }
 
 export interface PaymentCreate {
   amount: number;
   date?: string | null;
   note: string;
+  mode: PaymentMode;
 }
 
 export interface CustomerSummary {
@@ -431,6 +437,7 @@ export interface Order {
   note: string;
   due_date: string;
   status: OrderStatus;
+  delivered_on: string;
   gst_invoice: boolean;
   gst_mode: "inclusive" | "exclusive";
   igst: boolean;
@@ -450,4 +457,150 @@ export interface OrderPrefill {
   goods?: OrderGoodsIn[];
   services?: OrderServiceIn[];
   note?: string;
+}
+
+// models/closing.py — GST summary
+export interface GstTotals {
+  period: string;
+  invoices: number;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  tax: number;
+  invoice_value: number;
+}
+
+export interface GstYear {
+  year: number;
+  months: GstTotals[];
+  totals: GstTotals;
+}
+
+export interface GstInvoiceRow {
+  order_id: string;
+  bill_no: string;
+  date: string;
+  customer: string;
+  gstin: string;
+  type: string;
+  supply: string;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  tax: number;
+  invoice_value: number;
+}
+
+export interface GstHsnRow {
+  hsn: string;
+  description: string;
+  gst_pct: number;
+  qty: number;
+  unit: string;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  tax: number;
+}
+
+export interface GstMonth {
+  period: string;
+  invoices: GstInvoiceRow[];
+  hsn: GstHsnRow[];
+  totals: GstTotals;
+  b2b_count: number;
+  b2c_count: number;
+  non_gst_bills: number;
+}
+
+// models/closing.py — daily closing
+export interface ModeTotal {
+  mode: string;
+  amount: number;
+  count: number;
+}
+
+export interface DailyPayment {
+  order_id: string;
+  bill_no: string;
+  customer: string;
+  mode: string;
+  amount: number;
+  note: string;
+}
+
+export interface DailyBill {
+  order_id: string;
+  bill_no: string;
+  customer: string;
+  grand_total: number;
+  balance: number;
+  gst_invoice: boolean;
+}
+
+export interface DailyDelivery {
+  order_id: string;
+  bill_no: string;
+  customer: string;
+  due_date: string;
+}
+
+export interface DailyClosing {
+  date: string;
+  collections: ModeTotal[];
+  collected_total: number;
+  payments: DailyPayment[];
+  bills: DailyBill[];
+  billed_total: number;
+  deliveries: DailyDelivery[];
+  due_pending: number;
+  counter_sales_count: number;
+  counter_sales_total: number;
+  expenses_total: number;
+}
+
+// models/purchase.py
+export interface PurchaseLineIn {
+  product_id: string;
+  qty: number;
+  rate?: number | null;
+}
+
+export interface PurchaseOrderCreate {
+  supplier: string;
+  supplier_phone: string;
+  note: string;
+  lines: PurchaseLineIn[];
+}
+
+export interface PurchaseLine {
+  product_id: string;
+  code: string;
+  name: string;
+  unit: string;
+  qty: number;
+  rate: number;
+  amount: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  po_no: string;
+  date: string;
+  supplier: string;
+  supplier_phone: string;
+  note: string;
+  lines: PurchaseLine[];
+  total: number;
+  status: "sent" | "received";
+  received_on: string;
+  created_at: string;
+}
+
+export interface SupplierInfo {
+  name: string;
+  phone: string;
 }

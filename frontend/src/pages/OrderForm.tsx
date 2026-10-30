@@ -9,11 +9,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NumInput } from "@/components/NumInput";
+import { PaymentModeSelect } from "@/components/PaymentModeSelect";
 import { apiPost } from "@/lib/api";
 import { DIVISION_LABELS, DIVISIONS, UNITS } from "@/lib/divisions";
 import { errorMessage, money, qty as fmtQty } from "@/lib/format";
 import { invalidateStock, useProducts, useSettings, useToday } from "@/lib/queries";
-import type { Order, OrderGoodsIn, OrderPrefill, OrderServiceIn, ServiceDivision } from "@/lib/types";
+import type { Order, OrderGoodsIn, PaymentMode, OrderPrefill, OrderServiceIn, ServiceDivision } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 let k = 0;
@@ -34,6 +35,7 @@ export default function OrderForm() {
   const [phone, setPhone] = useState("");
   const [date, setDate] = useState("");
   const [advance, setAdvance] = useState<number | null>(0);
+  const [advanceMode, setAdvanceMode] = useState<PaymentMode>("cash");
   const [note, setNote] = useState(prefill?.note ?? "");
   const [dueDate, setDueDate] = useState("");
   const [gst, setGst] = useState({ on: false, mode: "inclusive" as "inclusive" | "exclusive", igst: false, gstin: "" });
@@ -71,6 +73,7 @@ export default function OrderForm() {
           .filter((s) => s.service_type.trim() && s.qty > 0 && s.rate > 0)
           .map(({ division, service_type, qty, unit, rate, discount_pct, labour_cost, note: n }) => ({ division, service_type, qty, unit, rate, discount_pct, labour_cost, note: n })),
         advance_paid: advance ?? 0,
+        advance_mode: advanceMode,
         note,
         due_date: dueDate,
         gst_invoice: gst.on,
@@ -217,7 +220,10 @@ export default function OrderForm() {
         <div className="flex items-end gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="of-adv">Advance paid</Label>
-            <NumInput id="of-adv" value={advance} onChange={setAdvance} className="w-[120px]" data-testid="order-advance-input" />
+            <div className="flex gap-2">
+              <NumInput id="of-adv" value={advance} onChange={setAdvance} className="w-[120px]" data-testid="order-advance-input" />
+              <PaymentModeSelect value={advanceMode} onChange={setAdvanceMode} testid="order-advance-mode" />
+            </div>
           </div>
           <Button type="submit" size="lg" disabled={save.isPending} data-testid="order-save-button">
             <Save className="size-4" /> {save.isPending ? "Saving…" : "Save bill"}

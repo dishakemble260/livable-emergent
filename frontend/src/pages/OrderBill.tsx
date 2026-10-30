@@ -7,11 +7,12 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { NumInput } from "@/components/NumInput";
+import { modeLabel, PaymentModeSelect } from "@/components/PaymentModeSelect";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { errorMessage, money, qty } from "@/lib/format";
 import { invalidateStock, keys, useSettings } from "@/lib/queries";
 import { queryClient } from "@/lib/queryClient";
-import type { OkResult, Order, OrderStatus } from "@/lib/types";
+import type { OkResult, Order, OrderStatus, PaymentMode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function waPhone(phone: string): string {
@@ -55,6 +56,7 @@ export default function OrderBill() {
   const [cancelled, setCancelled] = useState(false);
   const [pay, setPay] = useState<number | null>(null);
   const [payNote, setPayNote] = useState("");
+  const [payMode, setPayMode] = useState<PaymentMode>("cash");
   const order = useQuery({ queryKey: [...keys.orders, id], queryFn: () => apiGet<Order>(`/orders/${id}`), retry: false, enabled: !cancelled });
   const o = order.data && !order.isError ? order.data : undefined;
   const m = (n: number) => money(n, settings.currency);
@@ -85,7 +87,7 @@ export default function OrderBill() {
     onError: (e) => toast.error(errorMessage(e)),
   });
   const payment = useMutation({
-    mutationFn: () => apiPost<Order>(`/orders/${id}/payments`, { amount: pay, note: payNote }),
+    mutationFn: () => apiPost<Order>(`/orders/${id}/payments`, { amount: pay, note: payNote, mode: payMode }),
     onSuccess: async (u) => {
       toast.success(`Payment recorded — balance ${m(u.balance)}`);
       setPay(null);
@@ -131,7 +133,8 @@ export default function OrderBill() {
             {o.balance > 0 && (
               <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!pay || pay <= 0) return void toast.error("Enter an amount"); payment.mutate(); }}>
                 <NumInput value={pay} onChange={setPay} placeholder="Amount" className="h-8 w-[110px]" data-testid="bill-payment-amount" />
-                <Input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Cash / UPI" className="h-8 flex-1" data-testid="bill-payment-note" />
+                <PaymentModeSelect value={payMode} onChange={setPayMode} size="sm" testid="bill-payment-mode" />
+                <Input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Note (optional)" className="h-8 flex-1" data-testid="bill-payment-note" />
                 <Button size="sm" type="submit" disabled={payment.isPending} data-testid="bill-payment-submit"><IndianRupee className="size-3.5" /> Add</Button>
               </form>
             )}
@@ -214,7 +217,7 @@ export default function OrderBill() {
             {o.discount_total > 0 && <div className="flex justify-between"><dt className="text-slate-600">You saved</dt><dd className="font-mono">{m(o.discount_total)}</dd></div>}
             <div className="flex justify-between border-t border-slate-300 pt-1 text-base font-semibold"><dt>Total</dt><dd className="font-mono" data-testid="bill-total">{m(o.grand_total)}</dd></div>
             {o.payments.map((p) => (
-              <div key={p.id} className="flex justify-between text-slate-600"><dt>Paid {p.date}{p.note ? ` · ${p.note}` : ""}</dt><dd className="font-mono">{m(p.amount)}</dd></div>
+              <div key={p.id} className="flex justify-between text-slate-600"><dt>Paid {p.date} · {modeLabel(p.mode)}{p.note && p.note.toLowerCase() !== p.mode ? ` · ${p.note}` : ""}</dt><dd className="font-mono">{m(p.amount)}</dd></div>
             ))}
             <div className="flex justify-between font-medium"><dt>Balance due</dt><dd className="font-mono" data-testid="bill-balance">{m(o.balance)}</dd></div>
           </dl>

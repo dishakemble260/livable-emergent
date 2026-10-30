@@ -53,6 +53,7 @@ function toInput(p: StockRow | null, defaults?: Partial<ProductInput>): ProductI
     roll_sqft: p?.roll_sqft ?? null,
     min_stock: p?.min_stock ?? null,
     hsn: p?.hsn ?? "",
+    supplier: p?.supplier ?? "",
     ...(p ? {} : defaults),
   };
 }
@@ -171,6 +172,10 @@ function ProductForm({ product, defaults, settings, onDone }: { product: StockRo
         <div className="space-y-1.5">
           <Label htmlFor="pf-hsn">HSN code (tax invoice)</Label>
           <Input id="pf-hsn" value={form.hsn ?? ""} onChange={(e) => set({ hsn: e.target.value })} className="font-mono" data-testid="product-hsn-input" />
+        </div>
+        <div className="col-span-2 space-y-1.5">
+          <Label htmlFor="pf-supplier">Usual supplier (for purchase orders)</Label>
+          <Input id="pf-supplier" value={form.supplier ?? ""} onChange={(e) => set({ supplier: e.target.value })} placeholder="e.g. Shree Ganesh Textiles" data-testid="product-supplier-input" />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="pf-qty">Stock in ({form.unit})</Label>

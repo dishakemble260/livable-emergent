@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "./api";
 import { queryClient } from "./queryClient";
 import { DEFAULT_SETTINGS } from "./pricing";
-import type { CustomerSummary, Expense, InsightRun, Order, PnlReport, ProductionBatch, Sale, ServiceJob, Settings, StockRow, Summary, Today } from "./types";
+import type { CustomerSummary, DailyClosing, GstMonth, GstYear, PurchaseOrder, SupplierInfo, Expense, InsightRun, Order, PnlReport, ProductionBatch, Sale, ServiceJob, Settings, StockRow, Summary, Today } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -18,6 +18,10 @@ export const keys = {
   insights: ["insights"] as const,
   orders: ["orders"] as const,
   customers: ["customers"] as const,
+  gst: ["gst"] as const,
+  daily: ["daily"] as const,
+  purchaseOrders: ["purchase-orders"] as const,
+  suppliers: ["suppliers"] as const,
 };
 
 export const useSettings = () => {
@@ -41,10 +45,19 @@ export const useInsightHistory = () => useQuery({ queryKey: keys.insights, query
 export const useOrders = () => useQuery({ queryKey: keys.orders, queryFn: () => apiGet<Order[]>("/orders") });
 export const useCustomers = () => useQuery({ queryKey: keys.customers, queryFn: () => apiGet<CustomerSummary[]>("/customers") });
 
+export const useGstYear = (year: number | null) =>
+  useQuery({ queryKey: [...keys.gst, "year", year], queryFn: () => apiGet<GstYear>(`/reports/gst?year=${year}`), enabled: year !== null });
+export const useGstMonth = (month: string) =>
+  useQuery({ queryKey: [...keys.gst, "month", month], queryFn: () => apiGet<GstMonth>(`/reports/gst/month?month=${month}`), enabled: !!month });
+export const useDaily = (date: string) =>
+  useQuery({ queryKey: [...keys.daily, date], queryFn: () => apiGet<DailyClosing>(`/reports/daily?date=${date}`), enabled: !!date });
+export const usePurchaseOrders = () => useQuery({ queryKey: keys.purchaseOrders, queryFn: () => apiGet<PurchaseOrder[]>("/purchase-orders") });
+export const useSuppliers = () => useQuery({ queryKey: keys.suppliers, queryFn: () => apiGet<SupplierInfo[]>("/suppliers") });
+
 /** Anything that changes products, sales, services, production or expenses moves every stock / P&L figure. */
 export function invalidateStock(): Promise<void> {
   return Promise.all(
-    [keys.products, keys.summary, keys.sales, keys.services, keys.production, keys.expenses, keys.pnl, keys.orders, keys.customers].map((k) =>
+    [keys.products, keys.summary, keys.sales, keys.services, keys.production, keys.expenses, keys.pnl, keys.orders, keys.customers, keys.gst, keys.daily, keys.purchaseOrders, keys.suppliers].map((k) =>
       queryClient.invalidateQueries({ queryKey: k }),
     ),
   ).then(() => undefined);

@@ -143,7 +143,7 @@ async def create_order(body: OrderCreate):
     for ln in order.lines:
         _apply_tax(ln, body.gst_invoice, body.gst_mode)
     if body.advance_paid > 0:
-        order.payments.append(Payment(date=date, amount=body.advance_paid, note="Advance"))
+        order.payments.append(Payment(date=date, amount=body.advance_paid, note="Advance", mode=body.advance_mode))
     _totals(order)
     await db.orders.insert_one(order.model_dump())
     return order
@@ -154,7 +154,7 @@ async def add_payment(order_id: str, body: PaymentCreate):
     order = await get_order(order_id)
     if body.amount > order.balance + 0.005:
         raise HTTPException(status_code=400, detail=f"Payment is more than the balance due ({order.balance:g})")
-    order.payments.append(Payment(date=body.date or today_iso(), amount=r2(body.amount), note=body.note))
+    order.payments.append(Payment(date=body.date or today_iso(), amount=r2(body.amount), note=body.note, mode=body.mode))
     _totals(order)
     await db.orders.update_one({"id": order_id}, {"$set": order.model_dump()})
     return order
@@ -162,7 +162,8 @@ async def add_payment(order_id: str, body: PaymentCreate):
 
 @router.patch("/orders/{order_id}/status", response_model=Order)
 async def set_status(order_id: str, body: OrderStatusUpdate):
-    res = await db.orders.update_one({"id": order_id}, {"$set": {"status": body.status}})
+    delivered_on = today_iso() if body.status == "delivered" else ""
+    res = await db.orders.update_one({"id": order_id}, {"$set": {"status": body.status, "delivered_on": delivered_on}})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Bill not found")
     return await get_order(order_id)

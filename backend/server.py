@@ -13,7 +13,7 @@ load_dotenv(ROOT_DIR / '.env')
 
 # MongoDB connection
 from lib.db import client, ensure_indexes
-from routers import auth, bills, monthly, ops, orders, products, reports, sales, settings
+from routers import auth, bills, daily, gst, monthly, ops, orders, products, purchases, reports, sales, settings
 
 
 # Startup runs before the yield, shutdown after it. Add your own setup/teardown here.
@@ -45,6 +45,9 @@ api_router.include_router(ops.router)
 api_router.include_router(reports.router)
 api_router.include_router(orders.router)
 api_router.include_router(monthly.router)
+api_router.include_router(gst.router)
+api_router.include_router(daily.router)
+api_router.include_router(purchases.router)
 
 # Include the router in the main app
 app.include_router(api_router)

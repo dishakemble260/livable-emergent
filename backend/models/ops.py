@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from models.product import Division
 
@@ -202,6 +202,7 @@ class OrderCreate(BaseModel):
     goods: list[OrderGoodsIn] = []
     services: list[OrderServiceIn] = []
     advance_paid: float = Field(0, ge=0)
+    advance_mode: Literal["cash", "upi", "card", "bank"] = "cash"
     note: str = Field("", max_length=300)
     due_date: str = Field("", max_length=10)  # ready-by date ("" = no delivery tracking)
     gst_invoice: bool = False
@@ -210,17 +211,39 @@ class OrderCreate(BaseModel):
     customer_gstin: str = Field("", max_length=15)
 
 
+PaymentMode = Literal["cash", "upi", "card", "bank"]
+
+
+def guess_mode(note: str) -> PaymentMode:
+    """Older payments stored the mode only in the free-text note."""
+    n = note.lower()
+    for key, mode in (("upi", "upi"), ("gpay", "upi"), ("phonepe", "upi"), ("paytm", "upi"),
+                      ("card", "card"), ("bank", "bank"), ("neft", "bank"), ("imps", "bank"), ("cheque", "bank")):
+        if key in n:
+            return mode  # type: ignore[return-value]
+    return "cash"
+
+
 class Payment(BaseModel):
     id: str = Field(default_factory=_id)
     date: str
     amount: float
     note: str = ""
+    mode: PaymentMode = "cash"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_mode(cls, data):
+        if isinstance(data, dict) and not data.get("mode"):
+            data = {**data, "mode": guess_mode(str(data.get("note", "")))}
+        return data
 
 
 class PaymentCreate(BaseModel):
     amount: float = Field(gt=0)
     date: Optional[str] = None
     note: str = Field("", max_length=100)
+    mode: PaymentMode = "cash"
 
 
 OrderStatus = Literal["pending", "ready", "delivered"]
@@ -264,6 +287,7 @@ class Order(BaseModel):
     note: str = ""
     due_date: str = ""
     status: OrderStatus = "pending"
+    delivered_on: str = ""  # date the bill was marked delivered
     gst_invoice: bool = False
     gst_mode: Literal["inclusive", "exclusive"] = "inclusive"
     igst: bool = False

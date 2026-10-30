@@ -1,8 +1,8 @@
 import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, PackageCheck, Truck } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AlertTriangle, CheckCircle2, PackageCheck, ShoppingCart, Truck } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { apiPatch } from "@/lib/api";
 import { DIVISION_LABELS, DIVISIONS } from "@/lib/divisions";
 import { errorMessage, qty } from "@/lib/format";
@@ -36,6 +36,11 @@ export function StockAlerts({ rows }: { rows: StockRow[] }) {
           <AlertTriangle className="size-4 text-red-300" />
           <h2 className="font-heading font-semibold">Low stock</h2>
           <span className="font-mono text-xs text-red-300" data-testid="low-stock-count">{low.length}</span>
+          {low.length > 0 && (
+            <Link to="/purchase-orders" className={cn(buttonVariants({ size: "xs", variant: "secondary" }), "ml-auto")} data-testid="low-stock-reorder-link">
+              <ShoppingCart className="size-3.5" /> Order from supplier
+            </Link>
+          )}
         </div>
         {!low.length && <p className="text-sm text-muted-foreground">Everything is above its alert level.</p>}
         <div className="space-y-2">

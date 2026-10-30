@@ -43,6 +43,7 @@ class ProductInput(BaseModel):
     recipe: Optional[Recipe] = None  # finished products: per-unit bill of materials
     min_stock: Optional[float] = Field(None, ge=0)  # low-stock alert level (None = no alert)
     hsn: str = Field("", max_length=12)  # HSN code printed on GST invoices
+    supplier: str = Field("", max_length=100)  # usual supplier (used to group purchase orders)
 
     @field_validator("code", "item_code", "name")
     @classmethod
@@ -68,6 +69,7 @@ class ProductUpdate(BaseModel):
     recipe: Optional[Recipe] = None
     min_stock: Optional[float] = Field(None, ge=0)
     hsn: Optional[str] = Field(None, max_length=12)
+    supplier: Optional[str] = Field(None, max_length=100)
 
 
 class Product(ProductInput):
