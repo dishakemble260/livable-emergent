@@ -101,7 +101,8 @@ async def start_monthly(force: bool) -> MonthlyTrigger:
     cur, prev = await _month_row(period), await _month_row(prev_p)
     ctx = await _context(int(period[:4]))
     question = (f"Monthly review of {period} compared with {prev_p}. Explain what changed and why: income, goods profit, "
-                f"discounts, services, expenses and net profit by division; best and worst products; stock to reorder or "
+                f"discounts, services, expenses and net profit by division; best and worst products; LOW-STOCK items "
+                f"(listed under low_stock: say how much to reorder for each); other stock to reorder or "
                 f"clear; manufacturing cost per unit vs MRP; then 5 specific actions for next month.")
     prompt = (f"QUESTION:\n{question}\n\nTHIS MONTH ({period}) P&L:\n{json.dumps(cur)}\n\nPREVIOUS MONTH ({prev_p}) P&L:\n"
               f"{json.dumps(prev)}\n\nFULL BUSINESS DATA (JSON):\n{json.dumps(ctx, default=str)}")

@@ -106,6 +106,7 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
                 >
                   {qty(r.closing_qty)}
                 </span>
+                {r.low_stock && <Badge className="ml-1.5 h-4 bg-red-900 px-1 text-[10px] text-red-200" data-testid={`stock-low-${r.code}`}>LOW</Badge>}
               </TableCell>
               <TableCell className={num} data-testid={`stock-investment-${r.code}`}>{m(r.investment_value)}</TableCell>
               <TableCell className={num} data-testid={`stock-soldvalue-${r.code}`}>{m(r.sold_value)}</TableCell>

@@ -51,6 +51,8 @@ function toInput(p: StockRow | null, defaults?: Partial<ProductInput>): ProductI
     unit: p?.unit ?? "pcs",
     kind: p?.kind ?? "goods",
     roll_sqft: p?.roll_sqft ?? null,
+    min_stock: p?.min_stock ?? null,
+    hsn: p?.hsn ?? "",
     ...(p ? {} : defaults),
   };
 }
@@ -162,6 +164,14 @@ function ProductForm({ product, defaults, settings, onDone }: { product: StockRo
             <NumInput id="pf-roll" value={form.roll_sqft ?? null} onChange={(v) => set({ roll_sqft: v })} placeholder="e.g. 57 — leave empty if you sell only by sqft" data-testid="product-roll-input" />
           </div>
         )}
+        <div className="space-y-1.5">
+          <Label htmlFor="pf-min">Low-stock alert at ({form.unit})</Label>
+          <NumInput id="pf-min" value={form.min_stock ?? null} onChange={(v) => set({ min_stock: v })} placeholder="No alert" data-testid="product-min-stock-input" />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pf-hsn">HSN code (tax invoice)</Label>
+          <Input id="pf-hsn" value={form.hsn ?? ""} onChange={(e) => set({ hsn: e.target.value })} className="font-mono" data-testid="product-hsn-input" />
+        </div>
         <div className="space-y-1.5">
           <Label htmlFor="pf-qty">Stock in ({form.unit})</Label>
           <NumInput id="pf-qty" value={form.in_qty} onChange={(v) => set({ in_qty: v ?? 0 })} data-testid="product-qty-input" />

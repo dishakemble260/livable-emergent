@@ -18,6 +18,9 @@ class Settings(BaseModel):
     shop_name: str = Field("Bill2Stock", min_length=1, max_length=80)  # printed on customer bills
     shop_phone: str = Field("", max_length=20)
     shop_address: str = Field("", max_length=200)
+    gstin: str = Field("", max_length=15)  # printed on tax invoices
+    service_gst_pct: float = Field(18, ge=0, le=100)  # GST on stitching / installation
+    service_sac: str = Field("", max_length=12)  # SAC code for services on invoices
 
 
 class Today(BaseModel):

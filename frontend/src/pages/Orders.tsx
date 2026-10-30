@@ -45,12 +45,13 @@ export default function Orders() {
               <TableHead className="text-right">Discount</TableHead>
               <TableHead className="text-right">Total</TableHead>
               <TableHead className="text-right">Balance due</TableHead>
+              <TableHead>Delivery</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8} className="py-12 text-center text-muted-foreground" data-testid="orders-empty">
+                <TableCell colSpan={9} className="py-12 text-center text-muted-foreground" data-testid="orders-empty">
                   {orders.isLoading ? "Loading…" : orders.isError ? "Bills could not be loaded right now." : "No bills yet — create one for a fabric + stitching order."}
                 </TableCell>
               </TableRow>
@@ -72,6 +73,10 @@ export default function Orders() {
                 <TableCell className={cn(num, "text-amber-300")}>{m(o.discount_total)}</TableCell>
                 <TableCell className={cn(num, "font-medium")}>{m(o.grand_total)}</TableCell>
                 <TableCell className={cn(num, o.balance > 0 ? "text-red-400" : "text-emerald-400")}>{m(o.balance)}</TableCell>
+                <TableCell className="text-xs" data-testid={`order-delivery-${o.bill_no}`}>
+                  {o.due_date ? <span className={cn(o.status === "delivered" ? "text-emerald-400" : o.status === "ready" ? "text-sky-300" : "text-amber-300")}>{o.status} · {o.due_date}</span> : <span className="text-muted-foreground">—</span>}
+                  {o.gst_invoice && <span className="ml-1.5 rounded border border-border px-1 text-[10px] text-muted-foreground">GST</span>}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>

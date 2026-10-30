@@ -18,6 +18,9 @@ export interface Settings {
   shop_name: string;
   shop_phone: string;
   shop_address: string;
+  gstin: string;
+  service_gst_pct: number;
+  service_sac: string;
 }
 
 export interface Today {
@@ -55,6 +58,8 @@ export interface ProductInput {
   kind: Kind;
   roll_sqft?: number | null;
   recipe?: Recipe | null;
+  min_stock?: number | null;
+  hsn?: string;
 }
 
 export type ProductUpdate = Partial<ProductInput>;
@@ -73,6 +78,7 @@ export interface StockRow extends ProductInput {
   cost_of_sold: number;
   profit: number;
   discount_given: number;
+  low_stock: boolean;
 }
 
 export interface BulkResult {
@@ -356,6 +362,39 @@ export interface OrderCreate {
   services: OrderServiceIn[];
   advance_paid: number;
   note: string;
+  due_date: string;
+  gst_invoice: boolean;
+  gst_mode: "inclusive" | "exclusive";
+  igst: boolean;
+  customer_gstin: string;
+}
+
+export type OrderStatus = "pending" | "ready" | "delivered";
+
+export interface Payment {
+  id: string;
+  date: string;
+  amount: number;
+  note: string;
+}
+
+export interface PaymentCreate {
+  amount: number;
+  date?: string | null;
+  note: string;
+}
+
+export interface CustomerSummary {
+  key: string;
+  name: string;
+  phone: string;
+  bills: number;
+  total_billed: number;
+  total_paid: number;
+  balance: number;
+  last_date: string;
+  pending_deliveries: number;
+  order_ids: string[];
 }
 
 export interface OrderLine {
@@ -369,6 +408,11 @@ export interface OrderLine {
   discount_pct: number;
   discount_amount: number;
   amount: number;
+  hsn: string;
+  gst_pct: number;
+  taxable: number;
+  tax: number;
+  line_total: number;
 }
 
 export interface Order {
@@ -385,6 +429,19 @@ export interface Order {
   advance_paid: number;
   balance: number;
   note: string;
+  due_date: string;
+  status: OrderStatus;
+  gst_invoice: boolean;
+  gst_mode: "inclusive" | "exclusive";
+  igst: boolean;
+  customer_gstin: string;
+  taxable_total: number;
+  cgst: number;
+  sgst: number;
+  igst_amount: number;
+  tax_total: number;
+  payments: Payment[];
+  paid_total: number;
   created_at: string;
 }
 

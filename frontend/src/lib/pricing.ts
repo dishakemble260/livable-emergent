@@ -62,4 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shop_name: "Bill2Stock",
   shop_phone: "",
   shop_address: "",
+  gstin: "",
+  service_gst_pct: 18,
+  service_sac: "",
 };

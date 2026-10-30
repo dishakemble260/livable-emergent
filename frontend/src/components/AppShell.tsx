@@ -1,6 +1,6 @@
 import { NavLink, Navigate, Outlet } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Boxes, Brain, Factory, FileSpreadsheet, FileText, LogOut, Receipt, ScanLine, Scissors, Settings2, Wallet } from "lucide-react";
+import { BarChart3, Boxes, Brain, Factory, FileSpreadsheet, FileText, LogOut, Receipt, ScanLine, Scissors, Settings2, Users, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiGet } from "@/lib/api";
 import { keys, useToday } from "@/lib/queries";
@@ -14,6 +14,7 @@ const NAV = [
   { to: "/import", label: "Import Excel", icon: FileSpreadsheet, testid: "nav-import" },
   { to: "/sales", label: "Sales", icon: Receipt, testid: "nav-sales" },
   { to: "/orders", label: "Bills", icon: FileText, testid: "nav-orders" },
+  { to: "/customers", label: "Customers", icon: Users, testid: "nav-customers" },
   { to: "/services", label: "Services", icon: Scissors, testid: "nav-services" },
   { to: "/manufacturing", label: "Manufacturing", icon: Factory, testid: "nav-manufacturing" },
   { to: "/expenses", label: "Expenses", icon: Wallet, testid: "nav-expenses" },

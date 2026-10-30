@@ -1,5 +1,6 @@
-"""Customer bills: goods (any division) + services (stitching / installation) on one bill."""
+"""Customer bills: goods + services on one bill, optional GST tax invoice, payments, delivery status, ledger."""
 
+import re
 from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -7,14 +8,24 @@ from fastapi import APIRouter, Depends, HTTPException
 from lib.auth import require_auth
 from lib.dates import today_iso
 from lib.db import db
-from lib.store import get_row
-from models.ops import Order, OrderCreate, OrderLine, ServiceCreate
+from lib.store import get_row, get_settings
+from models.ops import (
+    CustomerSummary,
+    Order,
+    OrderCreate,
+    OrderLine,
+    OrderStatusUpdate,
+    Payment,
+    PaymentCreate,
+    ServiceCreate,
+)
 from models.product import OkResult
 from models.sale import SaleCreate
 from routers.ops import create_service
 from routers.sales import create_sale
 
 router = APIRouter(tags=["orders"], dependencies=[Depends(require_auth)])
+r2 = lambda v: round(v + 0.0, 2)  # noqa: E731
 
 
 async def _next_bill_no() -> str:
@@ -26,10 +37,60 @@ async def _next_bill_no() -> str:
     return f"INV-{seq + 1:04d}"
 
 
+def _apply_tax(line: OrderLine, gst_on: bool, mode: str) -> None:
+    if not gst_on or line.gst_pct <= 0:
+        line.taxable, line.tax, line.line_total = line.amount, 0, line.amount
+        return
+    if mode == "inclusive":  # price already contains GST
+        line.taxable = r2(line.amount / (1 + line.gst_pct / 100))
+        line.tax = r2(line.amount - line.taxable)
+        line.line_total = line.amount
+    else:  # GST added on top
+        line.taxable = line.amount
+        line.tax = r2(line.amount * line.gst_pct / 100)
+        line.line_total = r2(line.amount + line.tax)
+
+
+def _totals(o: Order) -> None:
+    o.goods_total = r2(sum(ln.amount for ln in o.lines if ln.kind == "goods"))
+    o.service_total = r2(sum(ln.amount for ln in o.lines if ln.kind == "service"))
+    o.discount_total = r2(sum(ln.discount_amount for ln in o.lines))
+    o.taxable_total = r2(sum(ln.taxable for ln in o.lines))
+    o.tax_total = r2(sum(ln.tax for ln in o.lines))
+    o.igst_amount = o.tax_total if (o.gst_invoice and o.igst) else 0
+    half = r2(o.tax_total / 2) if (o.gst_invoice and not o.igst) else 0
+    o.cgst, o.sgst = half, r2(o.tax_total - half) if half else 0
+    o.grand_total = r2(sum(ln.line_total for ln in o.lines))
+    o.paid_total = r2(sum(p.amount for p in o.payments))
+    o.advance_paid = o.payments[0].amount if o.payments else 0
+    o.balance = r2(o.grand_total - o.paid_total)
+
+
 @router.get("/orders", response_model=list[Order])
 async def list_orders():
-    docs = await db.orders.find({}, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(2000)
+    docs = await db.orders.find({}, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(5000)
     return [Order(**d) for d in docs]
+
+
+@router.get("/customers", response_model=list[CustomerSummary])
+async def customer_ledger():
+    groups: dict[str, list[Order]] = defaultdict(list)
+    async for d in db.orders.find({}, {"_id": 0}):
+        o = Order(**d)
+        digits = re.sub(r"\D", "", o.customer_phone)[-10:]
+        groups[digits or o.customer_name.strip().lower()].append(o)
+    out = []
+    for key, orders in groups.items():
+        orders.sort(key=lambda x: (x.date, x.created_at), reverse=True)
+        out.append(CustomerSummary(
+            key=key, name=orders[0].customer_name, phone=next((x.customer_phone for x in orders if x.customer_phone), ""),
+            bills=len(orders), total_billed=r2(sum(x.grand_total for x in orders)),
+            total_paid=r2(sum(x.paid_total for x in orders)), balance=r2(sum(x.balance for x in orders)),
+            last_date=orders[0].date, pending_deliveries=sum(1 for x in orders if x.due_date and x.status != "delivered"),
+            order_ids=[x.id for x in orders],
+        ))
+    out.sort(key=lambda c: (-c.balance, c.name.lower()))
+    return out
 
 
 @router.get("/orders/{order_id}", response_model=Order)
@@ -44,45 +105,67 @@ async def get_order(order_id: str):
 async def create_order(body: OrderCreate):
     if not body.goods and not body.services:
         raise HTTPException(status_code=400, detail="Add at least one item or service to the bill")
-    # validate all stock up-front so a bill is never half-saved
     need: dict[str, float] = defaultdict(float)
     for g in body.goods:
         need[g.product_id] += g.qty
-    for pid, q in need.items():
+    for pid, q in need.items():  # validate all stock up-front so a bill is never half-saved
         row = await get_row(pid)
         if not row:
             raise HTTPException(status_code=404, detail="Product not found")
         if q > row.closing_qty + 1e-9:
             raise HTTPException(status_code=400, detail=f"Only {row.closing_qty:g} {row.unit} of {row.code} in stock")
 
+    s = await get_settings()
     bill_no = await _next_bill_no()
     date = body.date or today_iso()
     order = Order(bill_no=bill_no, date=date, customer_name=body.customer_name.strip(),
                   customer_phone=body.customer_phone.strip(), lines=[], goods_total=0, service_total=0,
-                  discount_total=0, grand_total=0, advance_paid=body.advance_paid, balance=0, note=body.note)
-    lines: list[OrderLine] = []
+                  discount_total=0, grand_total=0, advance_paid=0, balance=0, note=body.note,
+                  due_date=body.due_date, gst_invoice=body.gst_invoice, gst_mode=body.gst_mode,
+                  igst=body.igst, customer_gstin=body.customer_gstin.strip().upper())
     for g in body.goods:
-        s = await create_sale(SaleCreate(product_id=g.product_id, qty=g.qty, date=date,
-                                         discount_pct=g.discount_pct, note=f"{bill_no} · {order.customer_name}"))
-        await db.sales.update_one({"id": s.id}, {"$set": {"order_id": order.id}})
+        sale = await create_sale(SaleCreate(product_id=g.product_id, qty=g.qty, date=date,
+                                            discount_pct=g.discount_pct, note=f"{bill_no} · {order.customer_name}"))
+        await db.sales.update_one({"id": sale.id}, {"$set": {"order_id": order.id}})
         row = await get_row(g.product_id)
-        lines.append(OrderLine(kind="goods", ref_id=s.id, code=s.product_code, description=s.product_name,
-                               qty=s.qty, unit=row.unit if row else "pcs", rate=s.mrp, discount_pct=s.discount_pct,
-                               discount_amount=s.discount_amount, amount=s.revenue))
+        rate = (row.gst_pct if row and row.gst_pct is not None else s.default_gst_pct)
+        order.lines.append(OrderLine(kind="goods", ref_id=sale.id, code=sale.product_code, description=sale.product_name,
+                                     qty=sale.qty, unit=row.unit if row else "pcs", rate=sale.mrp, discount_pct=sale.discount_pct,
+                                     discount_amount=sale.discount_amount, amount=sale.revenue,
+                                     hsn=row.hsn if row else "", gst_pct=rate))
     for sv in body.services:
-        j = await create_service(ServiceCreate(**sv.model_dump(), date=date, customer=order.customer_name))
-        await db.services.update_one({"id": j.id}, {"$set": {"order_id": order.id}})
-        lines.append(OrderLine(kind="service", ref_id=j.id, description=j.service_type + (f" — {j.note}" if j.note else ""),
-                               qty=j.qty, unit=j.unit, rate=j.rate, discount_pct=j.discount_pct,
-                               discount_amount=j.discount_amount, amount=j.amount))
-    order.lines = lines
-    order.goods_total = round(sum(ln.amount for ln in lines if ln.kind == "goods"), 2)
-    order.service_total = round(sum(ln.amount for ln in lines if ln.kind == "service"), 2)
-    order.discount_total = round(sum(ln.discount_amount for ln in lines), 2)
-    order.grand_total = round(order.goods_total + order.service_total, 2)
-    order.balance = round(order.grand_total - body.advance_paid, 2)
+        job = await create_service(ServiceCreate(**sv.model_dump(), date=date, customer=order.customer_name))
+        await db.services.update_one({"id": job.id}, {"$set": {"order_id": order.id}})
+        order.lines.append(OrderLine(kind="service", ref_id=job.id, description=job.service_type + (f" — {job.note}" if job.note else ""),
+                                     qty=job.qty, unit=job.unit, rate=job.rate, discount_pct=job.discount_pct,
+                                     discount_amount=job.discount_amount, amount=job.amount,
+                                     hsn=s.service_sac, gst_pct=s.service_gst_pct))
+    for ln in order.lines:
+        _apply_tax(ln, body.gst_invoice, body.gst_mode)
+    if body.advance_paid > 0:
+        order.payments.append(Payment(date=date, amount=body.advance_paid, note="Advance"))
+    _totals(order)
     await db.orders.insert_one(order.model_dump())
     return order
+
+
+@router.post("/orders/{order_id}/payments", response_model=Order)
+async def add_payment(order_id: str, body: PaymentCreate):
+    order = await get_order(order_id)
+    if body.amount > order.balance + 0.005:
+        raise HTTPException(status_code=400, detail=f"Payment is more than the balance due ({order.balance:g})")
+    order.payments.append(Payment(date=body.date or today_iso(), amount=r2(body.amount), note=body.note))
+    _totals(order)
+    await db.orders.update_one({"id": order_id}, {"$set": order.model_dump()})
+    return order
+
+
+@router.patch("/orders/{order_id}/status", response_model=Order)
+async def set_status(order_id: str, body: OrderStatusUpdate):
+    res = await db.orders.update_one({"id": order_id}, {"$set": {"status": body.status}})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    return await get_order(order_id)
 
 
 @router.delete("/orders/{order_id}", response_model=OkResult)

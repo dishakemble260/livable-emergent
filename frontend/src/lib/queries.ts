@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "./api";
 import { queryClient } from "./queryClient";
 import { DEFAULT_SETTINGS } from "./pricing";
-import type { Expense, InsightRun, Order, PnlReport, ProductionBatch, Sale, ServiceJob, Settings, StockRow, Summary, Today } from "./types";
+import type { CustomerSummary, Expense, InsightRun, Order, PnlReport, ProductionBatch, Sale, ServiceJob, Settings, StockRow, Summary, Today } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -17,6 +17,7 @@ export const keys = {
   pnl: ["pnl"] as const,
   insights: ["insights"] as const,
   orders: ["orders"] as const,
+  customers: ["customers"] as const,
 };
 
 export const useSettings = () => {
@@ -38,11 +39,12 @@ export const usePnl = (period: "month" | "year", year: number | null, division: 
   });
 export const useInsightHistory = () => useQuery({ queryKey: keys.insights, queryFn: () => apiGet<InsightRun[]>("/insights") });
 export const useOrders = () => useQuery({ queryKey: keys.orders, queryFn: () => apiGet<Order[]>("/orders") });
+export const useCustomers = () => useQuery({ queryKey: keys.customers, queryFn: () => apiGet<CustomerSummary[]>("/customers") });
 
 /** Anything that changes products, sales, services, production or expenses moves every stock / P&L figure. */
 export function invalidateStock(): Promise<void> {
   return Promise.all(
-    [keys.products, keys.summary, keys.sales, keys.services, keys.production, keys.expenses, keys.pnl, keys.orders].map((k) =>
+    [keys.products, keys.summary, keys.sales, keys.services, keys.production, keys.expenses, keys.pnl, keys.orders, keys.customers].map((k) =>
       queryClient.invalidateQueries({ queryKey: k }),
     ),
   ).then(() => undefined);

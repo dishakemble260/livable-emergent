@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Plus, Save, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -34,6 +35,8 @@ export default function OrderForm() {
   const [date, setDate] = useState("");
   const [advance, setAdvance] = useState<number | null>(0);
   const [note, setNote] = useState(prefill?.note ?? "");
+  const [dueDate, setDueDate] = useState("");
+  const [gst, setGst] = useState({ on: false, mode: "inclusive" as "inclusive" | "exclusive", igst: false, gstin: "" });
   const [goods, setGoods] = useState<GoodsLine[]>(() => (prefill?.goods?.length ? prefill.goods.map((g) => ({ ...g, key: key() })) : [blankGoods()]));
   const [services, setServices] = useState<ServiceLine[]>(() => (prefill ? (prefill.services ?? []).map((s) => ({ ...s, key: key() })) : [blankService()]));
   const m = (n: number) => money(n, settings.currency);
@@ -69,6 +72,11 @@ export default function OrderForm() {
           .map(({ division, service_type, qty, unit, rate, discount_pct, labour_cost, note: n }) => ({ division, service_type, qty, unit, rate, discount_pct, labour_cost, note: n })),
         advance_paid: advance ?? 0,
         note,
+        due_date: dueDate,
+        gst_invoice: gst.on,
+        gst_mode: gst.mode,
+        igst: gst.igst,
+        customer_gstin: gst.gstin,
       }),
     onSuccess: async (o) => {
       toast.success(`Bill ${o.bill_no} saved — stock updated`);
@@ -94,7 +102,7 @@ export default function OrderForm() {
         <h1 className="mt-1 font-heading text-3xl font-semibold tracking-tight md:text-4xl">New bill</h1>
       </div>
 
-      <div className="grid gap-3 rounded-xl border border-border bg-card p-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 rounded-xl border border-border bg-card p-5 sm:grid-cols-2 lg:grid-cols-5">
         <div className="space-y-1.5">
           <Label htmlFor="of-cust">Customer name</Label>
           <Input id="of-cust" value={customer} onChange={(e) => setCustomer(e.target.value)} data-testid="order-customer-input" />
@@ -109,7 +117,33 @@ export default function OrderForm() {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="of-note">Note</Label>
-          <Input id="of-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery date, measurements…" data-testid="order-note-input" />
+          <Input id="of-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Measurements, colour…" data-testid="order-note-input" />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="of-due">Ready-by date (optional)</Label>
+          <Input id="of-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} data-testid="order-due-date-input" />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:col-span-2 lg:col-span-3" data-testid="order-gst-controls">
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={gst.on} onCheckedChange={(c) => setGst((g) => ({ ...g, on: c === true }))} data-testid="order-gst-checkbox" />
+            GST tax invoice
+          </label>
+          {gst.on && (
+            <>
+              <div className="flex rounded-lg border border-border p-0.5">
+                {(["inclusive", "exclusive"] as const).map((md) => (
+                  <button key={md} type="button" aria-pressed={gst.mode === md} onClick={() => setGst((g) => ({ ...g, mode: md }))} className={cn("rounded-md px-2.5 py-1 text-xs transition-colors duration-150", gst.mode === md ? "bg-primary text-primary-foreground" : "text-muted-foreground")} data-testid={`order-gst-mode-${md}`}>
+                    {md === "inclusive" ? "Prices include GST" : "Add GST on top"}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={gst.igst} onCheckedChange={(c) => setGst((g) => ({ ...g, igst: c === true }))} data-testid="order-igst-checkbox" />
+                IGST (out of state)
+              </label>
+              <Input value={gst.gstin} onChange={(e) => setGst((g) => ({ ...g, gstin: e.target.value }))} placeholder="Customer GSTIN (optional)" className="h-8 w-[220px] font-mono text-xs" data-testid="order-customer-gstin-input" />
+            </>
+          )}
         </div>
       </div>
 
@@ -178,7 +212,7 @@ export default function OrderForm() {
           <div><dt className="text-xs text-muted-foreground">Items</dt><dd className="font-mono" data-testid="order-goods-total">{m(goodsTotal)}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Services</dt><dd className="font-mono" data-testid="order-service-total">{m(svcTotal)}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Discount</dt><dd className="font-mono text-amber-300">{m(discTotal)}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">Bill total</dt><dd className="font-mono text-lg font-medium text-emerald-400" data-testid="order-grand-total">{m(grand)}</dd></div>
+          <div><dt className="text-xs text-muted-foreground">Bill total{gst.on && gst.mode === "exclusive" ? " (before GST)" : ""}</dt><dd className="font-mono text-lg font-medium text-emerald-400" data-testid="order-grand-total">{m(grand)}</dd></div>
         </dl>
         <div className="flex items-end gap-3">
           <div className="space-y-1.5">

@@ -174,6 +174,11 @@ async def _context(year: Optional[int]) -> dict:
             for r in rows[:300]
         ],
         "recent_production": batches,
+        "low_stock": [
+            {"code": r.code, "name": r.name, "division": r.division, "unit": r.unit,
+             "closing_qty": r.closing_qty, "min_stock": r.min_stock}
+            for r in rows if r.low_stock
+        ],
         "recent_services": [{k: j[k] for k in ("date", "division", "service_type", "qty", "unit", "rate", "amount", "discount_amount", "profit")} for j in services],
     }
 

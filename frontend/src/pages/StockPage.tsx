@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { KpiRow } from "@/components/KpiRow";
 import { ProductDialog } from "@/components/ProductDialog";
 import { SellDialog } from "@/components/SellDialog";
+import { StockAlerts } from "@/components/StockAlerts";
 import { StockTable } from "@/components/StockTable";
 import { apiDelete } from "@/lib/api";
 import { DIVISION_LABELS, DIVISION_UNIT, DIVISIONS } from "@/lib/divisions";
@@ -68,6 +69,8 @@ export default function StockPage() {
       </div>
 
       <KpiRow summary={summary.isError ? undefined : summary.data} currency={settings.currency} loading={summary.isLoading} />
+
+      <StockAlerts rows={all} />
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-card p-1" data-testid="stock-division-tabs">

@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import AppShell from "@/components/AppShell";
+import Customers from "@/pages/Customers";
 import Expenses from "@/pages/Expenses";
 import ImportExcel from "@/pages/ImportExcel";
 import Insights from "@/pages/Insights";
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="/orders" element={<Orders />} />
           <Route path="/orders/new" element={<OrderForm />} />
           <Route path="/orders/:id" element={<OrderBill />} />
+          <Route path="/customers" element={<Customers />} />
           <Route path="/wallpaper-calc" element={<WallpaperCalc />} />
           <Route path="/manufacturing" element={<Manufacturing />} />
           <Route path="/expenses" element={<Expenses />} />

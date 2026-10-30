@@ -127,6 +127,20 @@ function PricingForm({ initial }: { initial: Settings }) {
           <Input id="st-shop-addr" value={s.shop_address} onChange={(e) => set({ shop_address: e.target.value })} data-testid="settings-shop-address-input" />
         </div>
         <div className="space-y-1.5">
+          <Label htmlFor="st-gstin">Shop GSTIN (tax invoices)</Label>
+          <Input id="st-gstin" value={s.gstin} onChange={(e) => set({ gstin: e.target.value.toUpperCase() })} className="font-mono" data-testid="settings-gstin-input" />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="st-sgst">Service GST %</Label>
+            <NumInput id="st-sgst" value={s.service_gst_pct} onChange={(v) => set({ service_gst_pct: v ?? 0 })} data-testid="settings-service-gst-input" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="st-sac">Service SAC</Label>
+            <Input id="st-sac" value={s.service_sac} onChange={(e) => set({ service_sac: e.target.value })} className="font-mono" data-testid="settings-service-sac-input" />
+          </div>
+        </div>
+        <div className="space-y-1.5">
           <Label htmlFor="st-email">Monthly review email</Label>
           <Input id="st-email" type="email" value={s.report_email} onChange={(e) => set({ report_email: e.target.value.trim() })} placeholder="Leave empty to only save in the app" data-testid="settings-report-email-input" />
         </div>

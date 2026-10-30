@@ -203,6 +203,31 @@ class OrderCreate(BaseModel):
     services: list[OrderServiceIn] = []
     advance_paid: float = Field(0, ge=0)
     note: str = Field("", max_length=300)
+    due_date: str = Field("", max_length=10)  # ready-by date ("" = no delivery tracking)
+    gst_invoice: bool = False
+    gst_mode: Literal["inclusive", "exclusive"] = "inclusive"
+    igst: bool = False
+    customer_gstin: str = Field("", max_length=15)
+
+
+class Payment(BaseModel):
+    id: str = Field(default_factory=_id)
+    date: str
+    amount: float
+    note: str = ""
+
+
+class PaymentCreate(BaseModel):
+    amount: float = Field(gt=0)
+    date: Optional[str] = None
+    note: str = Field("", max_length=100)
+
+
+OrderStatus = Literal["pending", "ready", "delivered"]
+
+
+class OrderStatusUpdate(BaseModel):
+    status: OrderStatus
 
 
 class OrderLine(BaseModel):
@@ -215,7 +240,12 @@ class OrderLine(BaseModel):
     rate: float  # MRP per unit (goods) or rate per unit of work (service)
     discount_pct: float
     discount_amount: float
-    amount: float
+    amount: float  # price charged after discount (before any GST added on top)
+    hsn: str = ""
+    gst_pct: float = 0
+    taxable: float = 0
+    tax: float = 0
+    line_total: float = 0
 
 
 class Order(BaseModel):
@@ -232,4 +262,30 @@ class Order(BaseModel):
     advance_paid: float
     balance: float
     note: str = ""
+    due_date: str = ""
+    status: OrderStatus = "pending"
+    gst_invoice: bool = False
+    gst_mode: Literal["inclusive", "exclusive"] = "inclusive"
+    igst: bool = False
+    customer_gstin: str = ""
+    taxable_total: float = 0
+    cgst: float = 0
+    sgst: float = 0
+    igst_amount: float = 0
+    tax_total: float = 0
+    payments: list[Payment] = []
+    paid_total: float = 0
     created_at: str = Field(default_factory=_now)
+
+
+class CustomerSummary(BaseModel):
+    key: str
+    name: str
+    phone: str
+    bills: int
+    total_billed: float
+    total_paid: float
+    balance: float
+    last_date: str
+    pending_deliveries: int
+    order_ids: list[str]
