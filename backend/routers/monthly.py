@@ -11,7 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from lib.auth import require_owner
 from lib.dates import today_iso
+from lib.auth import entitlement_active
 from lib.db import db
+from lib.tenant import company_scope
 from lib.email import EmailError, send_email
 from lib.store import get_settings
 from models.ops import InsightAnswer, InsightRun, MonthlyTrigger
@@ -140,5 +142,13 @@ async def cron_monthly_review(request: Request):
         return MonthlyTrigger(started=False, period=review_period(today_iso()), message="Duplicate delivery")
     if run_key:
         await db.cron_runs.insert_one({"run_id": run_key, "job": "monthly-review", "at": today_iso()})
-    # period-level idempotency lives in start_monthly (one review per month)
-    return await start_monthly(force=False)
+    # each active company gets its own review; period-level idempotency lives in start_monthly
+    started, period = 0, review_period(today_iso())
+    async for c in db.companies.find({"archived": {"$ne": True}}, {"_id": 0}):
+        acc = await db.accounts.find_one({"id": c["account_id"]}, {"_id": 0}) or {}
+        if not entitlement_active(acc):
+            continue
+        with company_scope(c["id"]):  # background task copies this context
+            res = await start_monthly(force=False)
+        started += int(res.started)
+    return MonthlyTrigger(started=started > 0, period=period, message=f"Reviews started for {started} companies")

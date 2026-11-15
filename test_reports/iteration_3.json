@@ -1,0 +1,105 @@
+{
+  "iteration": 3,
+  "summary": "Retest of iteration_2 bug fix + full regression. Backend suite: 19/19 passed. Browser checks: 6/6 passed (2 flaky-on-first-attempt due to Clerk ticket reuse/rate-limiting in my own harness, confirmed passing on rerun with fresh single-use tickets). The CompanySwitcher crash bug from iteration_2 is CONFIRMED FIXED: opening the header dropdown, switching companies, and archiving no longer crashes the app.",
+  "passed": 13,
+  "failed": 0,
+  "bugs": [],
+  "action_items": [
+    "Clerk sign-in tickets are single-use and expire in 1h; each saved .mjs check embeds a literal ticket per user. Running multiple checks that reuse the same cached ticket for a user (or re-running the same check twice without regenerating) causes a harness-side timeout, not an app bug. Regenerate via `cd /app/backend && python tests/clerk_tokens.py` and refresh the embedded ticket constant(s) before each full re-run; this iteration hit this exact issue for 'entitlement-gate-pending-banner' (pending ticket reused across two checks) and 'superadmin-controls' (Clerk 429 from rapid consecutive sign-ins) and 'team-and-company-management' (owner ticket reused) — all passed cleanly once given a fresh, unused ticket.",
+    "Fixed test_debt: team-and-company-management.mjs previously used a fixed literal company name 'tscheck-QA Temp Co', which collided with an archived leftover of the same name from a prior run and caused the test to match/assert against the wrong (disabled, archived) card. Updated the check to generate a unique company name per run (tscheck-QA Temp Co <timestamp>) per fixture-isolation discipline; this is a test-script fix only, not an app change."
+  ],
+  "retest_needed": false,
+  "checks": [
+    {
+      "criterion": "Company selection required (API: 400 without X-Company-Id)",
+      "name": "test_tscheck_company_selection_required.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: 2/2 passed in full suite run (19 passed in 1.87s)."
+    },
+    {
+      "criterion": "Strict tenant isolation",
+      "name": "test_tscheck_tenant_isolation.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: included in 19/19 passed full-suite run; unchanged from iteration_2 (other+main-company-id -> 404 on products/orders/settings)."
+    },
+    {
+      "criterion": "Per-company data",
+      "name": "test_tscheck_per_company_data.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: included in 19/19 passed; main company product count unaffected."
+    },
+    {
+      "criterion": "Entitlement gate and no free loophole",
+      "name": "test_tscheck_entitlement_gate.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: included in 19/19 passed; POST /api/companies as pending -> 402."
+    },
+    {
+      "criterion": "Staff limits still hold inside a company",
+      "name": "test_tscheck_staff_limits_in_company.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: included in 19/19 passed; GET /api/reports/pnl as staff -> 403."
+    },
+    {
+      "criterion": "Super Admin controls",
+      "name": "test_tscheck_superadmin_controls.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: included in 19/19 passed; non-super -> 403 on /api/superadmin/overview, suspend/restore cycle on 'other' account left active+complimentary."
+    },
+    {
+      "criterion": "Team and company management (API)",
+      "name": "test_tscheck_team_company_management.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: included in 19/19 passed; POST /api/company/members with nobody@example.com -> 404; 'other' creates/opens/archives tscheck-QA Temp Co, archived company -> GET /products 409."
+    },
+    {
+      "criterion": "Regression: existing data preserved in the first company (main company still has 21 products)",
+      "name": "existing-data-preserved-main-company",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as owner, opened 'Liavable design studio', header shows that name, stock table has exactly 21 rows, kpi-row and all nav tabs loaded without crashing."
+    },
+    {
+      "criterion": "Regression: company selection required (UI redirect)",
+      "name": "no-company-selected-redirects-to-companies",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as 'pending' (no company); landed on /companies automatically, navigating to / also bounced back to /companies."
+    },
+    {
+      "criterion": "Regression: entitlement gate banner (UI)",
+      "name": "entitlement-gate-pending-banner",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Passed on rerun with a fresh pending ticket (first attempt failed only because the ticket had already been consumed by the preceding check in this same harness run -> flaky, not an app bug). /companies shows amber account-status-banner matching /isn't activated yet/i, no create-company-form rendered."
+    },
+    {
+      "criterion": "Regression: staff limits inside a company (UI)",
+      "name": "staff-limited-view-in-company",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as staff, opened Liavable design studio; current-role-badge shows 'staff'; nav-reports/nav-gst/nav-settings absent; owner-only cost/profit columns hidden."
+    },
+    {
+      "criterion": "Regression: Super Admin controls (UI)",
+      "name": "superadmin-controls",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Passed on rerun after a short wait (first attempt hit Clerk 429 rate-limiting from rapid consecutive sign-ins across checks in the same session, not an app bug). Overview tiles show values, Customers search filters correctly, suspend->reactivate->remove access->grant complimentary cycle works via the sheet, audit log lists the actions, account left active+complimentary."
+    },
+    {
+      "criterion": "Team and company management (UI) - CompanySwitcher crash fix verification",
+      "name": "team-and-company-management",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Owner Settings->Team shows team members; adding nobody@example.com shows an error toast. 'other' creates and opens tscheck-QA Temp Co <ts> (empty stock, 0 stock-rows), then CLICKS THE HEADER company-switcher DROPDOWN and switches back to 'Other Test Co' successfully with no crash/white-out (confirmed via screenshot team-and-company-management-switched-back.png showing normal Stock page with header reading 'Other Test Co'), then archives tscheck-QA Temp Co <ts> from /companies (card shows ARCHIVED badge, Open button disabled, screenshot team-and-company-management-qa-temp-co-archived.png). This directly confirms the iteration_2 bug (Base UI MenuGroupContext crash on opening the switcher) is fixed."
+    }
+  ]
+}

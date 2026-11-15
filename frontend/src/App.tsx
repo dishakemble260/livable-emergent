@@ -2,7 +2,9 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import AppShell, { OwnerOnly } from "@/components/AppShell";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
+import Companies from "@/pages/Companies";
 import Customers from "@/pages/Customers";
+import SuperAdmin from "@/pages/SuperAdmin";
 import DailyClosing from "@/pages/DailyClosing";
 import GstReport from "@/pages/GstReport";
 import PurchaseOrders from "@/pages/PurchaseOrders";
@@ -31,6 +33,8 @@ export default function App() {
         <Route path="/sign-up/*" element={<Login mode="sign-up" />} />
         <Route path="/login" element={<Navigate to="/sign-in" replace />} />
         <Route element={<><AppShell /><Toaster richColors /></>}>
+          <Route path="/companies" element={<Companies />} />
+          <Route path="/superadmin" element={<SuperAdmin />} />
           {/* owner + staff */}
           <Route path="/" element={<StockPage />} />
           <Route path="/sales" element={<Sales />} />

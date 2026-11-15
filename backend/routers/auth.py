@@ -1,39 +1,143 @@
-"""The signed-in member and the owner's Team page (approve staff, change roles)."""
+"""Who am I, my subscriber account, my companies, and each company's team."""
+
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from lib.auth import IN_ENV, RANK, ROLES, current_member, effective_role, require_owner
+from lib.auth import (audit, company_access, current_member, current_user, entitlement_active, get_or_create_account, now_iso,
+                      require_owner)
 from lib.db import db
-from models.auth import Member, RoleIn, UsersList
+from lib.tenant import company_scope
+from models.auth import AccountOut, CompanyCreate, CompanyOut, CompanyUpdate, Entitlement, Me, MemberAdd, MemberOut, MemberRole
+from models.product import OkResult
 
-router = APIRouter(tags=["team"])
-
-
-def _member(doc: dict) -> Member:
-    return Member(user_id=doc["user_id"], email=doc.get("email", ""), name=doc.get("name", ""), role=effective_role(doc.get("role")))
+router = APIRouter(tags=["companies"])
 
 
-@router.get("/me", response_model=Member)
-async def me(member: dict = Depends(current_member)):
-    """Any signed-in person (even pending) may ask who they are."""
-    return _member(member)
+@router.get("/me", response_model=Me)
+async def me(user: dict = Depends(current_user)):
+    return Me(user_id=user["user_id"], email=user.get("email", ""), name=user.get("name", ""),
+              platform_role=user.get("platform_role", "user"))
 
 
-@router.get("/users", response_model=UsersList)
-async def list_users(owner: dict = Depends(require_owner)):
-    people = await db.users.find(IN_ENV, {"_id": 0}).sort("created_at", 1).to_list(1000)
-    return UsersList(roles=[r for r in ROLES if RANK[r] <= RANK[owner["role"]]], users=[_member(p) for p in people])
+def _account_out(acc: dict) -> AccountOut:
+    return AccountOut(id=acc["id"], name=acc.get("name", ""), owner_email=acc.get("owner_email", ""), status=acc.get("status", "active"),
+                      entitlement=Entitlement(**(acc.get("entitlement") or {})), entitled=entitlement_active(acc),
+                      is_platform_owner=bool(acc.get("is_platform_owner")), created_at=acc.get("created_at", ""))
 
 
-@router.patch("/users/{user_id}/role", response_model=Member)
-async def set_role(user_id: str, body: RoleIn, owner: dict = Depends(require_owner)):
-    if body.role not in ROLES or RANK[body.role] > RANK[owner["role"]]:
+@router.get("/account", response_model=AccountOut)
+async def my_account(user: dict = Depends(current_user)):
+    return _account_out(await get_or_create_account(user))
+
+
+@router.get("/companies", response_model=list[CompanyOut])
+async def my_companies(user: dict = Depends(current_user)):
+    uid = user["user_id"]
+    accounts = {a["id"]: a async for a in db.accounts.find({}, {"_id": 0})}  # small table; filtered below
+    mine = {aid for aid, a in accounts.items() if a.get("owner_user_id") == uid}
+    roles = {m["company_id"]: m["role"] async for m in db.memberships.find({"user_id": uid}, {"_id": 0})}
+    out: list[CompanyOut] = []
+    async for c in db.companies.find({"$or": [{"account_id": {"$in": list(mine)}}, {"id": {"$in": list(roles)}}]}, {"_id": 0}).sort("created_at", 1):
+        acc = accounts.get(c["account_id"], {})
+        is_mine = c["account_id"] in mine
+        if c.get("archived") and not is_mine:
+            continue
+        out.append(CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role="admin" if is_mine else roles[c["id"]],
+                              is_mine=is_mine, archived=bool(c.get("archived")), created_at=c.get("created_at", ""),
+                              usable=not c.get("archived") and entitlement_active(acc)))
+    return out
+
+
+@router.post("/companies", response_model=CompanyOut)
+async def create_company(body: CompanyCreate, user: dict = Depends(current_user)):
+    acc = await get_or_create_account(user)
+    if not entitlement_active(acc):
+        raise HTTPException(status_code=402, detail="Activate a subscription to create companies")
+    c = {"id": str(uuid.uuid4()), "account_id": acc["id"], "name": body.name.strip(), "archived": False, "created_at": now_iso()}
+    await db.companies.insert_one(dict(c))
+    with company_scope(c["id"]):
+        await db.settings.update_one({"id": "global"}, {"$set": {"id": "global", "shop_name": c["name"]}}, upsert=True)
+    await audit(user, "company.create", "company", c["id"], c["name"], acc["id"])
+    return CompanyOut(id=c["id"], name=c["name"], account_id=acc["id"], role="admin", is_mine=True, usable=True, created_at=c["created_at"])
+
+
+@router.patch("/companies/{company_id}", response_model=CompanyOut)
+async def update_company(company_id: str, body: CompanyUpdate, user: dict = Depends(current_user)):
+    company, account, role = await company_access(user["user_id"], company_id)
+    is_mine = account.get("owner_user_id") == user["user_id"]
+    if body.archived is not None and not is_mine:
+        raise HTTPException(status_code=403, detail="Only the account owner can archive a company")
+    if role != "admin":
         raise HTTPException(status_code=403, detail="Not allowed")
-    target = await db.users.find_one({"user_id": user_id, **IN_ENV}, {"_id": 0})
-    if target is None:
-        raise HTTPException(status_code=404, detail="Not found")
-    if (effective_role(target.get("role")) == "owner" and body.role != "owner"
-            and await db.users.count_documents({"role": "owner", **IN_ENV}) <= 1):
-        raise HTTPException(status_code=409, detail="Keep at least one owner")
-    await db.users.update_one({"user_id": user_id}, {"$set": {"role": body.role}})
-    return _member({**target, "role": body.role})
+    patch = {k: v for k, v in {"name": body.name.strip() if body.name else None, "archived": body.archived}.items() if v is not None}
+    if patch:
+        await db.companies.update_one({"id": company_id}, {"$set": patch})
+        if "name" in patch:
+            with company_scope(company_id):
+                await db.settings.update_one({"id": "global"}, {"$set": {"shop_name": patch["name"]}})
+        await audit(user, "company.archive" if body.archived else ("company.restore" if body.archived is False else "company.rename"),
+                    "company", company_id, patch.get("name", company["name"]), account["id"])
+    c = {**company, **patch}
+    return CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role=role, is_mine=is_mine, archived=bool(c.get("archived")),
+                      usable=not c.get("archived") and entitlement_active(account), created_at=c.get("created_at", ""))
+
+
+# ---- team of the selected company (X-Company-Id)
+async def _members(company_id: str) -> list[MemberOut]:
+    company = await db.companies.find_one({"id": company_id}, {"_id": 0})
+    acc = await db.accounts.find_one({"id": company["account_id"]}, {"_id": 0}) or {}
+    out: list[MemberOut] = []
+    owner = await db.users.find_one({"user_id": acc.get("owner_user_id")}, {"_id": 0}) if acc.get("owner_user_id") else None
+    if owner:
+        out.append(MemberOut(user_id=owner["user_id"], email=owner.get("email", ""), name=owner.get("name", ""), role="admin", is_account_owner=True))
+    async for m in db.memberships.find({"company_id": company_id}, {"_id": 0}).sort("created_at", 1):
+        u = await db.users.find_one({"user_id": m["user_id"]}, {"_id": 0}) or {}
+        out.append(MemberOut(user_id=m["user_id"], email=u.get("email", ""), name=u.get("name", ""), role=m["role"]))
+    return out
+
+
+@router.get("/company/members", response_model=list[MemberOut])
+async def list_members(member: dict = Depends(require_owner)):
+    return await _members(member["company_id"])
+
+
+@router.post("/company/members", response_model=MemberOut)
+async def add_member(body: MemberAdd, member: dict = Depends(require_owner)):
+    """Add someone who has already signed up (by their sign-in email). Invites by SMS arrive in Stage 3."""
+    u = await db.users.find_one({"email": body.email.strip().lower()}, {"_id": 0})
+    if not u:
+        raise HTTPException(status_code=404, detail="No one has signed up with that email yet — ask them to sign up first")
+    acc = await db.accounts.find_one({"id": member["account_id"]}, {"_id": 0}) or {}
+    if u["user_id"] == acc.get("owner_user_id"):
+        raise HTTPException(status_code=409, detail="That person already owns this company")
+    await db.memberships.update_one({"company_id": member["company_id"], "user_id": u["user_id"]},
+                                    {"$set": {"role": body.role}, "$setOnInsert": {"company_id": member["company_id"], "user_id": u["user_id"],
+                                                                                  "added_by": member["user_id"], "created_at": now_iso()}},
+                                    upsert=True)
+    await audit(member, "member.add", "user", u["user_id"], f"{u.get('email', '')} as {body.role}", member["account_id"])
+    return MemberOut(user_id=u["user_id"], email=u.get("email", ""), name=u.get("name", ""), role=body.role)
+
+
+@router.patch("/company/members/{user_id}", response_model=MemberOut)
+async def set_member_role(user_id: str, body: MemberRole, member: dict = Depends(require_owner)):
+    res = await db.memberships.update_one({"company_id": member["company_id"], "user_id": user_id}, {"$set": {"role": body.role}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Not a member of this company")
+    u = await db.users.find_one({"user_id": user_id}, {"_id": 0}) or {}
+    await audit(member, "member.role", "user", user_id, f"{u.get('email', '')} → {body.role}", member["account_id"])
+    return MemberOut(user_id=user_id, email=u.get("email", ""), name=u.get("name", ""), role=body.role)
+
+
+@router.delete("/company/members/{user_id}", response_model=OkResult)
+async def remove_member(user_id: str, member: dict = Depends(require_owner)):
+    if user_id == member["user_id"]:
+        raise HTTPException(status_code=409, detail="You can't remove yourself")
+    res = await db.memberships.delete_one({"company_id": member["company_id"], "user_id": user_id})
+    if not res.deleted_count:
+        raise HTTPException(status_code=404, detail="Not a member of this company")
+    await audit(member, "member.remove", "user", user_id, "", member["account_id"])
+    return OkResult(ok=True)
+
+
+_ = current_member  # re-exported dependency used by other routers

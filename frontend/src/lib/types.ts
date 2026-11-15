@@ -167,23 +167,132 @@ export interface ExcelParseResult {
 }
 
 // models/auth.py
-// models/auth.py
-export type Role = "owner" | "staff" | "pending";
+export type CompanyRole = "admin" | "staff";
 
-export interface Member {
+export interface Me {
   user_id: string;
   email: string;
   name: string;
-  role: Role;
+  platform_role: "superadmin" | "user";
 }
 
-export interface UsersList {
-  roles: Role[];
-  users: Member[];
+export interface Entitlement {
+  kind: string;
+  note: string;
+  granted_by: string;
+  granted_at: string;
+  expires_at: string | null;
 }
 
-export interface RoleIn {
-  role: Role;
+export interface AccountOut {
+  id: string;
+  name: string;
+  owner_email: string;
+  status: string;
+  entitlement: Entitlement;
+  entitled: boolean;
+  is_platform_owner: boolean;
+  created_at: string;
+}
+
+export interface CompanyOut {
+  id: string;
+  name: string;
+  account_id: string;
+  role: CompanyRole;
+  is_mine: boolean;
+  archived: boolean;
+  usable: boolean;
+  created_at: string;
+}
+
+export interface CompanyCreate {
+  name: string;
+}
+
+export interface CompanyUpdate {
+  name?: string | null;
+  archived?: boolean | null;
+}
+
+export interface MemberOut {
+  user_id: string;
+  email: string;
+  name: string;
+  role: CompanyRole;
+  is_account_owner: boolean;
+}
+
+export interface MemberAdd {
+  email: string;
+  role: CompanyRole;
+}
+
+export interface MemberRole {
+  role: CompanyRole;
+}
+
+export interface SaOverview {
+  customers: number;
+  complimentary: number;
+  entitled: number;
+  not_activated: number;
+  suspended: number;
+  companies_active: number;
+  companies_archived: number;
+  users_total: number;
+  new_registrations: number;
+  new_companies: number;
+  date_from: string;
+  date_to: string;
+}
+
+export interface SaAccountRow {
+  id: string;
+  name: string;
+  owner_email: string;
+  status: string;
+  entitlement: string;
+  is_platform_owner: boolean;
+  companies: number;
+  users: number;
+  created_at: string;
+}
+
+export interface SaCompanyRow {
+  id: string;
+  name: string;
+  archived: boolean;
+  members: number;
+  created_at: string;
+}
+
+export interface AuditRow {
+  id: string;
+  at: string;
+  actor_email: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  account_id: string;
+  detail: string;
+}
+
+export interface SaAccountDetail {
+  account: SaAccountRow;
+  entitlement: Entitlement;
+  companies: SaCompanyRow[];
+  audit: AuditRow[];
+}
+
+export interface SaEntitlementIn {
+  kind: "complimentary" | "none";
+  note: string;
+}
+
+export interface SaStatusIn {
+  status: "active" | "suspended";
+  reason: string;
 }
 
 // Frontend-only: a row in the bill / excel review grid before it is saved.

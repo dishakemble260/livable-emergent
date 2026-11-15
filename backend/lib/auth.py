@@ -1,72 +1,126 @@
-"""Who may do what. Identity comes from Emergent-managed sign-in (Clerk); the role lives in db.users.
+"""Identity, platform roles, company access and subscription gate.
 
-Roles (highest first):
-  owner   – everything (costs, profit, P&L, GST, settings, team)
-  staff   – day-to-day: bills, payments, deliveries, sales, services, customers, day close;
-            cost / profit fields are blanked in every response they receive
-  pending – signed up but not approved yet: no access to any shop data
+Platform level (db.users.platform_role):
+  superadmin – the software owner (verified ADMIN_EMAIL); sees the Super Admin area
+  user       – everyone else
+Account level (db.accounts): one subscriber account per person who creates companies.
+  It holds the entitlement (complimentary now; trial / paid in Stage 2) and status.
+Company level (owner of the account = admin of every company in it; others via db.memberships):
+  admin – everything in that company (costs, profit, P&L, GST, settings, team)
+  staff – day-to-day work; cost / profit fields blanked in responses
 """
 
 import os
+import uuid
 from datetime import datetime, timezone
 
 import requests
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
-from pymongo import ReturnDocument
 
 from clerk_auth import require_user
 from lib.db import db
+from lib.tenant import set_company
 
-ROLES = ["owner", "staff", "pending"]
-DEFAULT_ROLE = "pending"
-RETIRED_ROLES: dict[str, str] = {}  # removed role -> role its people move to; keep entries
-RANK = {r: len(ROLES) - i for i, r in enumerate(ROLES)}
-
-# Which Clerk instance signed the person in: the first publish copies preview users into Live's database.
+COMPANY_ROLES = ["admin", "staff"]
+RANK = {"admin": 2, "staff": 1}
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
-IN_ENV = {"env": {"$in": [ENV, None]}}
 
 
-def effective_role(role) -> str:
-    role = RETIRED_ROLES.get(role, role)
-    return role if role in ROLES else DEFAULT_ROLE
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
-async def move_retired_roles() -> None:
-    for old, new in RETIRED_ROLES.items():
-        await db.users.update_many({"role": old}, {"$set": {"role": new}})
+def _admin_emails() -> set[str]:
+    return {e.strip().lower() for e in os.environ.get("ADMIN_EMAIL", "").split(",") if e.strip()}
 
 
 def _clerk_profile(user_id: str) -> dict:
-    """One Clerk lookup on first sign-in (never per request): verified-admin flag, email and name."""
-    admins = {e.strip().lower() for e in os.environ.get("ADMIN_EMAIL", "").split(",") if e.strip()}
+    """One Clerk lookup per person (first sign-in / first time after an upgrade), never per request."""
     r = requests.get(f"https://api.clerk.com/v1/users/{user_id}", timeout=10,
                      headers={"Authorization": f"Bearer {os.environ['CLERK_SECRET_KEY']}", "User-Agent": "emergent-app"})
     r.raise_for_status()
     data = r.json()
     emails = data.get("email_addresses") or []
+    verified = [e["email_address"].lower() for e in emails if (e.get("verification") or {}).get("status") == "verified"]
     primary = next((e for e in emails if e.get("id") == data.get("primary_email_address_id")), emails[0] if emails else {})
-    is_admin = any(e["email_address"].lower() in admins and (e.get("verification") or {}).get("status") == "verified" for e in emails)
     name = " ".join(x for x in (data.get("first_name"), data.get("last_name")) if x) or ""
-    return {"is_admin": is_admin, "email": primary.get("email_address", ""), "name": name}
+    return {"verified": verified, "email": (primary.get("email_address") or "").lower(), "name": name}
 
 
-async def current_member(user: dict = Depends(require_user)) -> dict:
+async def current_user(user: dict = Depends(require_user)) -> dict:
+    """The signed-in person (no company needed). Sets platform_role once, and links a pre-created
+    account (e.g. the migrated owner account) to them when its email is one of their verified emails."""
     uid = user["user_id"]
-    member = await db.users.find_one({"user_id": uid}, {"_id": 0})
-    if member is None or not member.get("role"):  # first sign-in, or a user from before roles existed
+    doc = await db.users.find_one({"user_id": uid}, {"_id": 0})
+    if doc is None or not doc.get("platform_role"):
         prof = _clerk_profile(uid)
-        role = "owner" if prof["is_admin"] else DEFAULT_ROLE
-        await db.users.update_one({"user_id": uid, "role": {"$in": [None, ""]}}, {"$set": {"role": role}})
-        member = await db.users.find_one_and_update(
+        role = "superadmin" if set(prof["verified"]) & _admin_emails() else "user"
+        await db.users.update_one(
             {"user_id": uid},
-            {"$setOnInsert": {"user_id": uid, "role": role, "email": prof["email"], "name": prof["name"],
-                              "created_at": datetime.now(timezone.utc).isoformat()}},
-            upsert=True, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if member.get("env") != ENV:
-        await db.users.update_one({"user_id": uid}, {"$set": {"env": ENV}})
-    return {**member, "env": ENV, "role": effective_role(member.get("role"))}
+            {"$set": {"platform_role": role, "env": ENV, **({"email": prof["email"]} if prof["email"] else {}),
+                      **({"name": prof["name"]} if prof["name"] else {})},
+             "$setOnInsert": {"user_id": uid, "created_at": now_iso()}},
+            upsert=True)
+        if prof["verified"]:
+            await db.accounts.update_many({"owner_email": {"$in": prof["verified"]}, "owner_user_id": {"$in": [None, ""]}},
+                                          {"$set": {"owner_user_id": uid}})
+        doc = await db.users.find_one({"user_id": uid}, {"_id": 0})
+    return doc
+
+
+async def require_superadmin(user: dict = Depends(current_user)) -> dict:
+    if user.get("platform_role") != "superadmin":
+        raise HTTPException(status_code=403, detail="Not allowed")
+    return user
+
+
+def entitlement_active(account: dict) -> bool:
+    """Stage 1: complimentary only. Stage 2 adds trial and paid plans with expiry dates."""
+    ent = account.get("entitlement") or {}
+    return account.get("status", "active") == "active" and ent.get("kind") == "complimentary"
+
+
+async def get_or_create_account(user: dict) -> dict:
+    acc = await db.accounts.find_one({"owner_user_id": user["user_id"]}, {"_id": 0})
+    if acc:
+        return acc
+    acc = {"id": str(uuid.uuid4()), "owner_user_id": user["user_id"], "owner_email": user.get("email", ""),
+           "name": user.get("name") or user.get("email", ""), "status": "active",
+           "entitlement": {"kind": "none"}, "is_platform_owner": False, "created_at": now_iso()}
+    await db.accounts.insert_one(dict(acc))
+    return acc
+
+
+async def company_access(user_id: str, company_id: str) -> tuple[dict, dict, str]:
+    """(company, account, role) or 404 — never reveal companies the person can't open."""
+    company = await db.companies.find_one({"id": company_id}, {"_id": 0})
+    if not company:
+        raise HTTPException(status_code=404, detail="Company not found")
+    account = await db.accounts.find_one({"id": company["account_id"]}, {"_id": 0}) or {}
+    if account.get("owner_user_id") == user_id:
+        return company, account, "admin"
+    m = await db.memberships.find_one({"company_id": company_id, "user_id": user_id}, {"_id": 0})
+    if not m or m.get("role") not in COMPANY_ROLES:
+        raise HTTPException(status_code=404, detail="Company not found")
+    return company, account, m["role"]
+
+
+async def current_member(request: Request, user: dict = Depends(current_user)) -> dict:
+    """Company-scoped request: X-Company-Id must be a company this person may open, that is not
+    archived, whose account is active and entitled. Scopes every shop-data query to it."""
+    cid = request.headers.get("x-company-id", "")
+    if not cid:
+        raise HTTPException(status_code=400, detail="Select a company first")
+    company, account, role = await company_access(user["user_id"], cid)
+    if company.get("archived"):
+        raise HTTPException(status_code=409, detail="This company is archived")
+    if account.get("status", "active") != "active":
+        raise HTTPException(status_code=403, detail="This account is suspended — contact support")
+    if not entitlement_active(account):
+        raise HTTPException(status_code=402, detail="An active subscription is needed to use this company")
+    set_company(cid)
+    return {**user, "role": role, "company_id": cid, "account_id": account["id"]}
 
 
 def require_role(*roles: str):
@@ -77,8 +131,8 @@ def require_role(*roles: str):
     return check
 
 
-require_auth = require_role("owner", "staff")  # any approved team member
-require_owner = require_role("owner")
+require_auth = require_role("admin", "staff")  # any member of the selected company
+require_owner = require_role("admin")  # company admin
 
 # Field-level: what staff never see (cost prices, margins, profit).
 _STAFF_HIDDEN = {
@@ -88,7 +142,15 @@ _STAFF_HIDDEN = {
 
 
 def for_member(obj: BaseModel, member: dict):
-    """Owner gets the full record; everyone else gets cost / profit fields blanked."""
-    if member["role"] == "owner":
+    """Company admin gets the full record; everyone else gets cost / profit fields blanked."""
+    if member["role"] == "admin":
         return obj
     return obj.model_copy(update={k: v for k, v in _STAFF_HIDDEN.items() if k in type(obj).model_fields})
+
+
+async def audit(actor: dict, action: str, target_type: str, target_id: str, detail: str = "", account_id: str = "") -> None:
+    await db.audit_log.insert_one({
+        "id": str(uuid.uuid4()), "at": now_iso(), "actor_user_id": actor.get("user_id", ""),
+        "actor_email": actor.get("email", ""), "action": action, "target_type": target_type,
+        "target_id": target_id, "account_id": account_id, "detail": detail,
+    })

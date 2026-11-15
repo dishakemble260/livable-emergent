@@ -5,6 +5,7 @@ import re
 from typing import Optional
 
 from lib.db import db
+from lib.tenant import current_company_id
 from lib.pricing import compute_mrp
 from models.product import Product, StockRow
 from models.settings import Settings
@@ -12,8 +13,11 @@ from models.settings import Settings
 
 async def get_settings() -> Settings:
     doc = await db.settings.find_one({"id": "global"}, {"_id": 0})
+    if doc is None:  # a company that never saved Settings: its own name, not the app's
+        company = await db.companies.find_one({"id": current_company_id()}, {"_id": 0, "name": 1}) or {}
+        doc = {"shop_name": company.get("name", "")} if company.get("name") else {}
     # report_email falls back to REPORT_EMAIL until the owner saves Settings
-    return Settings(**{"report_email": os.environ.get("REPORT_EMAIL", ""), **(doc or {})})
+    return Settings(**{"report_email": os.environ.get("REPORT_EMAIL", ""), **doc})
 
 
 async def sold_aggregates(product_id: Optional[str] = None) -> dict[str, dict]:

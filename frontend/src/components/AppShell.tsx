@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
-import { NavLink, Navigate, Outlet } from "react-router-dom";
+import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { UserButton, useAuth } from "@clerk/react";
-import { BarChart3, Boxes, Brain, CalendarCheck, Clock, Factory, FileSpreadsheet, FileText, Landmark, Receipt, ScanLine, Scissors, Settings2, ShieldAlert, ShoppingCart, Users, Wallet } from "lucide-react";
+import { CompanySwitcher } from "@/components/CompanySwitcher";
+import { BarChart3, Boxes, Brain, CalendarCheck, Factory, FileSpreadsheet, FileText, Landmark, Receipt, ScanLine, Scissors, Settings2, ShieldAlert, ShoppingCart, Users, Wallet } from "lucide-react";
 import { setTokenGetter } from "@/lib/api";
-import { useMe, useToday } from "@/lib/queries";
+import { useCurrentCompany, useMe } from "@/lib/queries";
 import { queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 
@@ -44,32 +45,28 @@ function SignedInShell({ userId }: { userId: string }) {
   }, [userId]);
 
   const me = useMe();
-  useToday();
-  const role = me.data?.role;
+  const { company, data: companies, isError, isLoading } = useCurrentCompany();
+  const { pathname } = useLocation();
+  const companyFree = pathname.startsWith("/companies") || pathname.startsWith("/superadmin");
 
-  if (me.isError) return <Gate icon={ShieldAlert} title="Couldn't load your account" text="Refresh the page to try again." testid="me-error" />;
-  if (!role) return <div className="min-h-screen bg-background" data-testid="me-loading" />;
-  if (role === "pending")
-    return (
-      <Gate
-        icon={Clock}
-        title="Waiting for approval"
-        text={`You're signed in as ${me.data?.email || "a new user"}. The shop owner needs to approve your account in Settings → Team before you can use the app.`}
-        testid="pending-approval"
-      />
-    );
+  if (me.isError || isError) return <Gate icon={ShieldAlert} title="Couldn't load your account" text="Refresh the page to try again." testid="me-error" />;
+  if (!me.data || isLoading) return <div className="min-h-screen bg-background" data-testid="me-loading" />;
+  if (!companyFree && !company) return <Navigate to="/companies" replace />;
 
-  const isOwner = role === "owner";
+  const role = company?.role;
+  const isOwner = role === "admin";
+  const showNav = !!company && !companyFree;
   return (
-    <div className="min-h-screen bg-background" data-role={role}>
+    <div className="min-h-screen bg-background" data-role={role === "admin" ? "admin" : "staff"}>
       <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-xl print:hidden">
         <div className="mx-auto flex max-w-[1600px] items-center gap-4 px-4 py-3 md:px-8">
           <NavLink to="/" className="flex items-center gap-2.5" data-testid="brand-link">
             <span className="grid size-8 place-items-center rounded-md bg-primary font-heading text-sm font-bold text-primary-foreground">B2</span>
-            <span className="font-heading text-lg font-semibold tracking-tight">Bill2Stock</span>
+            <span className="hidden font-heading text-lg font-semibold tracking-tight xl:inline">Bill2Stock</span>
           </NavLink>
+          <CompanySwitcher current={company} companies={companies ?? []} isSuper={me.data.platform_role === "superadmin"} />
           <nav className="-mx-1 flex flex-1 items-center gap-1 overflow-x-auto px-1" data-testid="main-nav">
-            {NAV.filter((n) => isOwner || !n.owner).map(({ to, label, icon: Icon, testid }) => (
+            {(showNav ? NAV : []).filter((n) => isOwner || !n.owner).map(({ to, label, icon: Icon, testid }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -88,7 +85,7 @@ function SignedInShell({ userId }: { userId: string }) {
             ))}
           </nav>
           <span className="hidden rounded border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground md:inline" data-testid="current-role-badge">
-            {role}
+            {companyFree ? (me.data.platform_role === "superadmin" ? "super admin" : "account") : role}
           </span>
           <div data-testid="user-menu">
             <UserButton />
@@ -104,9 +101,9 @@ function SignedInShell({ userId }: { userId: string }) {
 
 /** Wraps owner-only routes: staff who open the URL directly see a notice instead of the page. */
 export function OwnerOnly() {
-  const me = useMe();
-  if (!me.data) return null;
-  if (me.data.role !== "owner")
+  const { company } = useCurrentCompany();
+  if (!company) return null;
+  if (company.role !== "admin")
     return (
       <div className="rounded-xl border border-border bg-card p-8 text-center" data-testid="owner-only-notice">
         <ShieldAlert className="mx-auto size-8 text-amber-300" />
@@ -117,7 +114,7 @@ export function OwnerOnly() {
   return <Outlet />;
 }
 
-function Gate({ icon: Icon, title, text, testid }: { icon: typeof Clock; title: string; text: string; testid: string }) {
+function Gate({ icon: Icon, title, text, testid }: { icon: typeof ShieldAlert; title: string; text: string; testid: string }) {
   return (
     <div className="grid min-h-screen place-items-center bg-background p-6">
       <div className="max-w-md space-y-4 rounded-xl border border-border bg-card p-8 text-center" data-testid={testid}>

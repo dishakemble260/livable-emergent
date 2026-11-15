@@ -1,5 +1,7 @@
 // Typed fetch layer over the FastAPI backend. Base is the relative "/api" prefix so the
 // same code works in dev (Vite proxies /api → :8001) and behind a single origin in prod.
+import { getCompanyId } from "./company";
+
 const BASE = "/api";
 
 // Fields are declared, not constructor parameter properties: tsconfig sets
@@ -25,7 +27,8 @@ export function setTokenGetter(fn: () => Promise<string | null>): void {
 }
 async function authHeader(): Promise<Record<string, string>> {
   const token = tokenGetter ? await tokenGetter() : null;
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  const company = getCompanyId();
+  return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(company ? { "X-Company-Id": company } : {}) };
 }
 
 async function request<T>(method: string, path: string, body?: JsonBody): Promise<T> {

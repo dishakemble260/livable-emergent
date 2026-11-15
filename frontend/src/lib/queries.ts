@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "./api";
 import { queryClient } from "./queryClient";
 import { DEFAULT_SETTINGS } from "./pricing";
-import type { Member, CustomerSummary, DailyClosing, GstMonth, GstYear, PurchaseOrder, SupplierInfo, Expense, InsightRun, Order, PnlReport, ProductionBatch, Sale, ServiceJob, Settings, StockRow, Summary, Today } from "./types";
+import { getCompanyId } from "./company";
+import type { AccountOut, CompanyOut, Me, CustomerSummary, DailyClosing, GstMonth, GstYear, PurchaseOrder, SupplierInfo, Expense, InsightRun, Order, PnlReport, ProductionBatch, Sale, ServiceJob, Settings, StockRow, Summary, Today } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -24,7 +25,15 @@ export const keys = {
   suppliers: ["suppliers"] as const,
 };
 
-export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => apiGet<Member>("/me"), staleTime: 60_000 });
+export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => apiGet<Me>("/me"), staleTime: 60_000 });
+export const useAccount = () => useQuery({ queryKey: ["account"], queryFn: () => apiGet<AccountOut>("/account") });
+export const useCompanies = () => useQuery({ queryKey: ["companies"], queryFn: () => apiGet<CompanyOut[]>("/companies"), staleTime: 30_000 });
+/** The selected company, only if this person may open it right now. */
+export const useCurrentCompany = () => {
+  const q = useCompanies();
+  const id = getCompanyId();
+  return { ...q, company: q.data?.find((c) => c.id === id && c.usable) };
+};
 export const useSettings = () => {
   const q = useQuery({ queryKey: keys.settings, queryFn: () => apiGet<Settings>("/settings") });
   return { ...q, settings: q.data ?? DEFAULT_SETTINGS };

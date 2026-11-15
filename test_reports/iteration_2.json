@@ -1,0 +1,114 @@
+{
+  "iteration": 2,
+  "summary": "8 acceptance criteria covered via 7 backend test files (19 tests, all passed) and 6 browser checks. 5/6 browser checks passed, 1 failed with a confirmed frontend crash bug in the company switcher.",
+  "passed": 12,
+  "failed": 1,
+  "bugs": [
+    {
+      "severity": "high",
+      "criterion": "Team and company management",
+      "title": "Opening the header CompanySwitcher dropdown crashes the whole app (Base UI MenuGroupContext missing)",
+      "description": "CompanySwitcher.tsx renders <DropdownMenuLabel>Switch company</DropdownMenuLabel> directly inside <DropdownMenuContent> without wrapping it in a <DropdownMenuGroup>. DropdownMenuLabel maps to Base UI's MenuPrimitive.GroupLabel, which throws 'Base UI: MenuGroupContext is missing. Menu group parts must be used within <Menu.Group> or <Menu.RadioGroup>.' the first time the switcher is opened, and the Emergent runtime-error overlay takes over the whole page (full white-out, app unusable until reload). This blocks 'switch back via the header switcher' for any role, confirmed as 'other' after creating tscheck-QA Temp Co.",
+      "evidence": "Screenshot team-and-company-management-failure.png shows the full-page 'Runtime error' overlay with message 'Base UI: MenuGroupContext is missing. Menu group parts must be used within <Menu.Group> or <Menu.RadioGroup>.' at node_modules/.vite/deps/@base-ui-react_menu.js:483:32, triggered right after clicking data-testid=\"company-switcher\". Source: frontend/src/components/CompanySwitcher.tsx line 24 (`<DropdownMenuLabel>Switch company</DropdownMenuLabel>` not inside a <DropdownMenuGroup>), frontend/src/components/ui/dropdown-menu.tsx DropdownMenuLabel wraps MenuPrimitive.GroupLabel which requires a Menu.Group ancestor. Backend is unaffected (companies API tested green in test_tscheck_team_company_management.py); this is a frontend-only crash.",
+      "fix_suggestion": "Wrap the label in <DropdownMenuGroup><DropdownMenuLabel>Switch company</DropdownMenuLabel>...</DropdownMenuGroup> (or drop DropdownMenuLabel/use a plain styled <div> for this one static label) in CompanySwitcher.tsx."
+    }
+  ],
+  "action_items": [
+    "Fix CompanySwitcher.tsx crash (see bugs[0]) so the header switcher can be opened without crashing the app; re-run the 'team-and-company-management' browser check afterwards.",
+    "Clerk sign-in tickets are single-use and expire in 1h; browser checks that sign in embed a literal ticket value, so re-running them by name only works within that ticket's lifetime/until consumed. Regenerate via `cd /app/backend && python tests/clerk_tokens.py` and refresh the embedded ticket constant at the top of the relevant .mjs file before the next full re-run."
+  ],
+  "retest_needed": true,
+  "checks": [
+    {
+      "criterion": "Company selection required (API: 400 without X-Company-Id)",
+      "name": "test_tscheck_company_selection_required.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "GET /api/products without X-Company-Id -> 400; GET /api/products with X-Company-Id -> 200. 2/2 passed."
+    },
+    {
+      "criterion": "Strict tenant isolation",
+      "name": "test_tscheck_tenant_isolation.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "other+main-company-id -> GET /products,/orders,/settings all 404; PATCH /products/{main product id} as other -> 404; owner+co-other-test -> GET /products 404; GET /companies as other never contains company_main id. 4/4 passed."
+    },
+    {
+      "criterion": "Per-company data",
+      "name": "test_tscheck_per_company_data.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "POST /products code=PRD-0001 in co-other-test -> 200; main company product count unchanged at 21 and new id absent; test product deleted via DELETE /products/{id} afterwards. 1/1 passed."
+    },
+    {
+      "criterion": "Entitlement gate and no free loophole",
+      "name": "test_tscheck_entitlement_gate.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "POST /api/companies as 'pending' -> 402; GET /api/account as 'pending' -> entitled:false. 2/2 passed."
+    },
+    {
+      "criterion": "Staff limits still hold inside a company",
+      "name": "test_tscheck_staff_limits_in_company.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "GET /api/reports/pnl?period=month as staff -> 403; GET /api/products as staff -> base_cost 0 and profit 0 on every row, with mrp > 0 on at least one. 2/2 passed."
+    },
+    {
+      "criterion": "Super Admin controls",
+      "name": "test_tscheck_superadmin_controls.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "Non-super tokens (owner/staff/pending/other) -> 403 on /api/superadmin/overview; super -> 200 on overview + accounts search; platform-owner account -> 409 on suspend attempt; 'other' account suspend->403 on its API, reactivate->200, remove-access(entitlement=none)->402, grant complimentary->200 again, audit log contains the status/entitlement actions; account left active+complimentary in a finally block. 4/4 passed."
+    },
+    {
+      "criterion": "Team and company management",
+      "name": "test_tscheck_team_company_management.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "GET /api/company/members as staff -> 403; POST /api/company/members with nobody@example.com -> 404; owner sees staff+clerk_test@example.com in members; 'other' creates tscheck-QA Temp Co -> 200, opens it (GET /products -> []), main company untouched, PATCH archived:true -> 200, then GET /products on archived company -> 409. 4/4 passed."
+    },
+    {
+      "criterion": "Existing data preserved in the first company",
+      "name": "existing-data-preserved-main-company",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as owner via Clerk ticket, opened 'Liavable design studio', header shows that name, stock table has exactly 21 rows matching PRD-*, kpi-row visible, Sales/Orders/Customers/Expenses/Reports/GST nav all loaded without crashing."
+    },
+    {
+      "criterion": "Company selection required (UI redirect)",
+      "name": "no-company-selected-redirects-to-companies",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as 'pending' (no company) via Clerk ticket; landed on /companies automatically, and navigating to / also bounced back to /companies."
+    },
+    {
+      "criterion": "Entitlement gate and no free loophole (UI)",
+      "name": "entitlement-gate-pending-banner",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as 'pending'; /companies shows an amber account-status-banner with text matching /isn't activated yet/i and no create-company-form rendered."
+    },
+    {
+      "criterion": "Staff limits still hold inside a company (UI)",
+      "name": "staff-limited-view-in-company",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as staff, opened Liavable design studio; current-role-badge shows 'staff'; nav-reports/nav-gst/nav-settings all absent (count 0); .owner-only elements (cost/profit columns) hidden."
+    },
+    {
+      "criterion": "Super Admin controls (UI)",
+      "name": "superadmin-controls",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as super; /superadmin overview tiles show values, date preset changes sa-range text; Customers tab search for 'Other Test' filters to 1 row; platform owner row shows sa-owner-note 'can't be suspended'; on Other Test Subscriber: Suspend->Reactivate->Remove access->Grant complimentary toggle correctly through the sheet buttons; audit tab lists superadmin.status/entitlement entries; account left active+complimentary."
+    },
+    {
+      "criterion": "Team and company management (UI)",
+      "name": "team-and-company-management",
+      "lane": "browser",
+      "status": "failed",
+      "evidence": "Owner Settings->Team card shows team members and add nobody@example.com shows an error toast - both passed. 'other' created and opened tscheck-QA Temp Co (empty stock) successfully. Clicking the header company-switcher to switch back then crashed the whole app with 'Base UI: MenuGroupContext is missing...' (see bugs[0]); archive step could not be reached."
+    }
+  ]
+}
