@@ -83,9 +83,9 @@ export default function Services() {
                   <TableHead className="text-right">Rate</TableHead>
                   <TableHead className="text-right">Discount</TableHead>
                   <TableHead className="text-right">Charged</TableHead>
-                  <TableHead className="text-right">Labour</TableHead>
-                  <TableHead className="text-right">Profit</TableHead>
-                  <TableHead className="w-10" />
+                  <TableHead className="owner-only text-right">Labour</TableHead>
+                  <TableHead className="owner-only text-right">Profit</TableHead>
+                  <TableHead className="owner-only w-10" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -110,9 +110,9 @@ export default function Services() {
                     <TableCell className={num}>{m(s.rate)}</TableCell>
                     <TableCell className={cn(num, "text-amber-300")}>{m(s.discount_amount)}</TableCell>
                     <TableCell className={num}>{m(s.amount)}</TableCell>
-                    <TableCell className={cn(num, "text-muted-foreground")}>{m(s.labour_cost)}</TableCell>
-                    <TableCell className={cn(num, s.profit >= 0 ? "text-emerald-400" : "text-red-400")}>{m(s.profit)}</TableCell>
-                    <TableCell>
+                    <TableCell className={cn(num, "owner-only text-muted-foreground")}>{m(s.labour_cost)}</TableCell>
+                    <TableCell className={cn(num, "owner-only", s.profit >= 0 ? "text-emerald-400" : "text-red-400")}>{m(s.profit)}</TableCell>
+                    <TableCell className="owner-only">
                       <Button size="icon-sm" variant="ghost" onClick={() => setDeleting(s)} data-testid={`service-delete-${s.id}`}>
                         <Trash2 className="size-4 text-red-400" />
                       </Button>
@@ -126,9 +126,9 @@ export default function Services() {
                     <TableCell colSpan={4}>{rows.length} jobs</TableCell>
                     <TableCell className={cn(num, "text-amber-300")}>{m(sum((s) => s.discount_amount))}</TableCell>
                     <TableCell className={num} data-testid="services-total-amount">{m(sum((s) => s.amount))}</TableCell>
-                    <TableCell className={num}>{m(sum((s) => s.labour_cost))}</TableCell>
-                    <TableCell className={cn(num, "text-emerald-400")} data-testid="services-total-profit">{m(sum((s) => s.profit))}</TableCell>
-                    <TableCell />
+                    <TableCell className={cn(num, "owner-only")}>{m(sum((s) => s.labour_cost))}</TableCell>
+                    <TableCell className={cn(num, "owner-only text-emerald-400")} data-testid="services-total-profit">{m(sum((s) => s.profit))}</TableCell>
+                    <TableCell className="owner-only" />
                   </TableRow>
                 </TableFooter>
               )}

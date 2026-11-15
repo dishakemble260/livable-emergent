@@ -1,34 +1,39 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
+"""The signed-in member and the owner's Team page (approve staff, change roles)."""
 
-from lib.auth import COOKIE, MAX_AGE, hash_pin, make_token, require_auth, verify_pin
+from fastapi import APIRouter, Depends, HTTPException
+
+from lib.auth import IN_ENV, RANK, ROLES, current_member, effective_role, require_owner
 from lib.db import db
-from models.auth import LoginRequest, Me, PinChange
+from models.auth import Member, RoleIn, UsersList
 
-router = APIRouter(prefix="/auth", tags=["auth"])
-
-
-@router.post("/login", response_model=Me)
-async def login(body: LoginRequest, response: Response):
-    if not await verify_pin(body.pin):
-        raise HTTPException(status_code=401, detail="Wrong PIN")
-    response.set_cookie(COOKIE, make_token(), max_age=MAX_AGE, httponly=True, samesite="lax", path="/")
-    return Me(authenticated=True)
+router = APIRouter(tags=["team"])
 
 
-@router.post("/logout", response_model=Me)
-async def logout(response: Response):
-    response.delete_cookie(COOKIE, path="/")
-    return Me(authenticated=False)
+def _member(doc: dict) -> Member:
+    return Member(user_id=doc["user_id"], email=doc.get("email", ""), name=doc.get("name", ""), role=effective_role(doc.get("role")))
 
 
-@router.get("/me", response_model=Me, dependencies=[Depends(require_auth)])
-async def me():
-    return Me(authenticated=True)
+@router.get("/me", response_model=Member)
+async def me(member: dict = Depends(current_member)):
+    """Any signed-in person (even pending) may ask who they are."""
+    return _member(member)
 
 
-@router.post("/change-pin", response_model=Me, dependencies=[Depends(require_auth)])
-async def change_pin(body: PinChange):
-    if not await verify_pin(body.current_pin):
-        raise HTTPException(status_code=400, detail="Current PIN is incorrect")
-    await db.auth.update_one({"id": "pin"}, {"$set": {"id": "pin", "hash": hash_pin(body.new_pin)}}, upsert=True)
-    return Me(authenticated=True)
+@router.get("/users", response_model=UsersList)
+async def list_users(owner: dict = Depends(require_owner)):
+    people = await db.users.find(IN_ENV, {"_id": 0}).sort("created_at", 1).to_list(1000)
+    return UsersList(roles=[r for r in ROLES if RANK[r] <= RANK[owner["role"]]], users=[_member(p) for p in people])
+
+
+@router.patch("/users/{user_id}/role", response_model=Member)
+async def set_role(user_id: str, body: RoleIn, owner: dict = Depends(require_owner)):
+    if body.role not in ROLES or RANK[body.role] > RANK[owner["role"]]:
+        raise HTTPException(status_code=403, detail="Not allowed")
+    target = await db.users.find_one({"user_id": user_id, **IN_ENV}, {"_id": 0})
+    if target is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    if (effective_role(target.get("role")) == "owner" and body.role != "owner"
+            and await db.users.count_documents({"role": "owner", **IN_ENV}) <= 1):
+        raise HTTPException(status_code=409, detail="Keep at least one owner")
+    await db.users.update_one({"user_id": user_id}, {"$set": {"role": body.role}})
+    return _member({**target, "role": body.role})

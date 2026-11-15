@@ -1,14 +1,17 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
-class LoginRequest(BaseModel):
-    pin: str = Field(min_length=1, max_length=12)
+class Member(BaseModel):
+    user_id: str
+    email: str = ""
+    name: str = ""
+    role: str
 
 
-class PinChange(BaseModel):
-    current_pin: str = Field(min_length=1, max_length=12)
-    new_pin: str = Field(pattern=r"^\d{4,8}$")
+class UsersList(BaseModel):
+    roles: list[str]  # roles the caller may grant
+    users: list[Member]
 
 
-class Me(BaseModel):
-    authenticated: bool
+class RoleIn(BaseModel):
+    role: str

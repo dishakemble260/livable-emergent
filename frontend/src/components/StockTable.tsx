@@ -39,15 +39,15 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
             <TableHead className="w-[110px]">Code</TableHead>
             <TableHead className="min-w-[200px]">Product</TableHead>
             <TableHead className="text-right">Stock in</TableHead>
-            <TableHead className="text-right">Base cost</TableHead>
-            <TableHead>Formula</TableHead>
+            <TableHead className="owner-only text-right">Base cost</TableHead>
+            <TableHead className="owner-only">Formula</TableHead>
             <TableHead className="text-right">MRP</TableHead>
             <TableHead className="text-right">Sold</TableHead>
             <TableHead className="text-right">Used</TableHead>
             <TableHead className="text-right">Closing</TableHead>
-            <TableHead className="text-right">Investment</TableHead>
+            <TableHead className="owner-only text-right">Investment</TableHead>
             <TableHead className="text-right">Sold value</TableHead>
-            <TableHead className="text-right">Profit</TableHead>
+            <TableHead className="owner-only text-right">Profit</TableHead>
             <TableHead className="text-right">Discount</TableHead>
             <TableHead className="w-[120px] text-right">Actions</TableHead>
           </TableRow>
@@ -76,8 +76,8 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
                 </div>
               </TableCell>
               <TableCell className={num}>{qty(r.in_qty)} <span className="text-[10px] text-muted-foreground">{r.unit}</span></TableCell>
-              <TableCell className={num}>{m(r.base_cost)}</TableCell>
-              <TableCell>
+              <TableCell className={cn(num, "owner-only")}>{m(r.base_cost)}</TableCell>
+              <TableCell className="owner-only">
                 <Badge
                   variant="outline"
                   className={cn(
@@ -92,7 +92,7 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
                 </Badge>
               </TableCell>
               <TableCell className={cn(num, "font-medium text-foreground")} data-testid={`stock-mrp-${r.code}`}>
-                <button type="button" onClick={() => onEdit(r)} className="rounded px-1 transition-colors duration-150 hover:bg-secondary" title="Change MRP">
+                <button type="button" onClick={() => onEdit(r)} className="owner-pointer rounded px-1 transition-colors duration-150 hover:bg-secondary" title="Change MRP">
                   {m(r.mrp)}
                 </button>
               </TableCell>
@@ -108,9 +108,9 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
                 </span>
                 {r.low_stock && <Badge className="ml-1.5 h-4 bg-red-900 px-1 text-[10px] text-red-200" data-testid={`stock-low-${r.code}`}>LOW</Badge>}
               </TableCell>
-              <TableCell className={num} data-testid={`stock-investment-${r.code}`}>{m(r.investment_value)}</TableCell>
+              <TableCell className={cn(num, "owner-only")} data-testid={`stock-investment-${r.code}`}>{m(r.investment_value)}</TableCell>
               <TableCell className={num} data-testid={`stock-soldvalue-${r.code}`}>{m(r.sold_value)}</TableCell>
-              <TableCell className={cn(num, r.profit >= 0 ? "text-emerald-400" : "text-red-400")} data-testid={`stock-profit-${r.code}`}>
+              <TableCell className={cn(num, "owner-only", r.profit >= 0 ? "text-emerald-400" : "text-red-400")} data-testid={`stock-profit-${r.code}`}>
                 {m(r.profit)}
               </TableCell>
               <TableCell className={cn(num, "text-amber-300")} data-testid={`stock-discount-${r.code}`}>
@@ -121,10 +121,10 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
                   <Button size="icon-sm" variant="ghost" onClick={() => onSell(r)} disabled={r.closing_qty <= 0} title="Record sale" data-testid={`stock-sell-${r.code}`}>
                     <ShoppingCart className="size-4 text-emerald-400" />
                   </Button>
-                  <Button size="icon-sm" variant="ghost" onClick={() => onEdit(r)} title="Edit" data-testid={`stock-edit-${r.code}`}>
+                  <Button size="icon-sm" variant="ghost" className="owner-only" onClick={() => onEdit(r)} title="Edit" data-testid={`stock-edit-${r.code}`}>
                     <Pencil className="size-4" />
                   </Button>
-                  <Button size="icon-sm" variant="ghost" onClick={() => onDelete(r)} title="Delete" data-testid={`stock-delete-${r.code}`}>
+                  <Button size="icon-sm" variant="ghost" className="owner-only" onClick={() => onDelete(r)} title="Delete" data-testid={`stock-delete-${r.code}`}>
                     <Trash2 className="size-4 text-red-400" />
                   </Button>
                 </div>
@@ -137,13 +137,14 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
             <TableRow className="bg-muted/60 font-medium" data-testid="stock-totals-row">
               <TableCell colSpan={2}>Totals · {rows.length} products</TableCell>
               <TableCell className={num}>{qty(total((r) => r.in_qty))}</TableCell>
-              <TableCell colSpan={3} />
+              <TableCell className="owner-only" colSpan={2} />
+              <TableCell />
               <TableCell className={num}>{qty(total((r) => r.sold_qty))}</TableCell>
               <TableCell className={num}>{qty(total((r) => r.used_qty))}</TableCell>
               <TableCell className={num}>{qty(total((r) => r.closing_qty))}</TableCell>
-              <TableCell className={num}>{m(total((r) => r.investment_value))}</TableCell>
+              <TableCell className={cn(num, "owner-only")}>{m(total((r) => r.investment_value))}</TableCell>
               <TableCell className={num}>{m(total((r) => r.sold_value))}</TableCell>
-              <TableCell className={cn(num, "text-emerald-400")}>{m(total((r) => r.profit))}</TableCell>
+              <TableCell className={cn(num, "owner-only text-emerald-400")}>{m(total((r) => r.profit))}</TableCell>
               <TableCell className={cn(num, "text-amber-300")}>{m(total((r) => r.discount_given))}</TableCell>
               <TableCell />
             </TableRow>

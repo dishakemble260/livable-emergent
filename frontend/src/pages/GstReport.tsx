@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Download, Landmark } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { apiDownload } from "@/lib/api";
+import { errorMessage } from "@/lib/format";
 import { NumInput } from "@/components/NumInput";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { money, qty } from "@/lib/format";
@@ -121,9 +124,9 @@ export default function GstReport() {
                 </span>
               )}
             </div>
-            <a href={`/api/reports/gst/export?month=${activeMonth}`} className={buttonVariants()} data-testid="gst-export-button">
+            <Button onClick={() => apiDownload(`/reports/gst/export?month=${activeMonth}`, `gst-${activeMonth}.xlsx`).catch((e) => toast.error(errorMessage(e)))} data-testid="gst-export-button">
               <Download className="size-4" /> Download Excel
-            </a>
+            </Button>
           </div>
 
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

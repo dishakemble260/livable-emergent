@@ -4,7 +4,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from lib.auth import require_auth
+from lib.auth import current_member, for_member, require_auth, require_owner
 from lib.dates import today_iso
 from lib.db import db
 from lib.store import fmt_code, get_row, get_settings, list_rows, max_code_seq
@@ -24,18 +24,18 @@ router = APIRouter(tags=["products"], dependencies=[Depends(require_auth)])
 
 
 @router.get("/products", response_model=list[StockRow])
-async def list_products():
-    return await list_rows()
+async def list_products(member: dict = Depends(current_member)):
+    return [for_member(r, member) for r in await list_rows()]
 
 
-@router.get("/products/next-codes", response_model=NextCodes)
+@router.get("/products/next-codes", response_model=NextCodes, dependencies=[Depends(require_owner)])
 async def next_codes(count: int = Query(1, ge=1, le=500)):
     s = await get_settings()
     start = await max_code_seq(s.code_prefix)
     return NextCodes(codes=[fmt_code(s.code_prefix, start + i + 1) for i in range(count)])
 
 
-@router.get("/products/export")
+@router.get("/products/export", dependencies=[Depends(require_owner)])
 async def export_products():
     rows = await list_rows()
     s = await get_settings()
@@ -72,7 +72,7 @@ async def export_products():
     )
 
 
-@router.post("/products", response_model=StockRow)
+@router.post("/products", response_model=StockRow, dependencies=[Depends(require_owner)])
 async def create_product(body: ProductInput):
     s = await get_settings()
     code = body.code or fmt_code(s.code_prefix, await max_code_seq(s.code_prefix) + 1)
@@ -83,7 +83,7 @@ async def create_product(body: ProductInput):
     return await get_row(product.id)
 
 
-@router.post("/products/bulk", response_model=BulkResult)
+@router.post("/products/bulk", response_model=BulkResult, dependencies=[Depends(require_owner)])
 async def bulk_upsert(body: BulkRequest):
     """New codes are inserted; an existing code is a restock (qty added, cost updated)."""
     s = await get_settings()
@@ -109,7 +109,7 @@ async def bulk_upsert(body: BulkRequest):
     return BulkResult(created=created, restocked=restocked, codes=codes)
 
 
-@router.patch("/products/{product_id}", response_model=StockRow)
+@router.patch("/products/{product_id}", response_model=StockRow, dependencies=[Depends(require_owner)])
 async def update_product(product_id: str, body: ProductUpdate):
     changes = body.model_dump(exclude_unset=True)
     for key in ("code", "name", "in_qty", "base_cost", "pricing_mode", "division", "unit", "kind"):
@@ -132,7 +132,7 @@ async def update_product(product_id: str, body: ProductUpdate):
     return row
 
 
-@router.delete("/products/{product_id}", response_model=OkResult)
+@router.delete("/products/{product_id}", response_model=OkResult, dependencies=[Depends(require_owner)])
 async def delete_product(product_id: str):
     await _guard_delete(product_id)
     res = await db.products.delete_one({"id": product_id})
@@ -148,10 +148,10 @@ async def _guard_delete(product_id: str) -> None:
 
 
 @router.get("/summary", response_model=Summary)
-async def summary():
+async def summary(member: dict = Depends(current_member)):
     rows = await list_rows()
     sales_count = await db.sales.count_documents({})
-    return Summary(
+    return for_member(Summary(
         product_count=len(rows),
         total_in_qty=round(sum(r.in_qty for r in rows), 3),
         total_sold_qty=round(sum(r.sold_qty for r in rows), 3),
@@ -163,4 +163,4 @@ async def summary():
         profit=round(sum(r.profit for r in rows), 2),
         discount_given=round(sum(r.discount_given for r in rows), 2),
         sales_count=sales_count,
-    )
+    ), member)

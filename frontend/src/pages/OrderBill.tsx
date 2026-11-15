@@ -108,7 +108,7 @@ export default function OrderBill() {
             <a href={whatsappLink(o, settings.shop_name, settings.currency)} target="_blank" rel="noreferrer" className={cn(buttonVariants(), "bg-[#25D366] text-black hover:bg-[#1ebe5a]")} data-testid="bill-whatsapp-link">
               <MessageCircle className="size-4" /> Send on WhatsApp
             </a>
-            <Button variant="ghost" onClick={() => setConfirm(true)} data-testid="bill-cancel-button"><Trash2 className="size-4 text-red-400" /> Cancel bill</Button>
+            <Button variant="ghost" className="owner-only" onClick={() => setConfirm(true)} data-testid="bill-cancel-button"><Trash2 className="size-4 text-red-400" /> Cancel bill</Button>
           </div>
         )}
       </div>

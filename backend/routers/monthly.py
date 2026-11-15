@@ -9,7 +9,7 @@ from html import escape
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from lib.auth import require_auth
+from lib.auth import require_owner
 from lib.dates import today_iso
 from lib.db import db
 from lib.email import EmailError, send_email
@@ -115,7 +115,7 @@ async def start_monthly(force: bool) -> MonthlyTrigger:
     return MonthlyTrigger(started=True, period=period, run_id=run.id, message="Review started")
 
 
-@router.post("/insights/monthly/run-now", response_model=MonthlyTrigger, dependencies=[Depends(require_auth)])
+@router.post("/insights/monthly/run-now", response_model=MonthlyTrigger, dependencies=[Depends(require_owner)])
 async def run_now():
     """Owner-triggered: run (or re-run) last month's review right away and email it."""
     return await start_monthly(force=True)

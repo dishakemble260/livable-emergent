@@ -4,7 +4,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from lib.auth import require_auth
+from lib.auth import current_member, for_member, require_auth, require_owner
 from lib.dates import today_iso
 from lib.db import db
 from lib.store import get_row
@@ -24,14 +24,19 @@ router = APIRouter(tags=["operations"], dependencies=[Depends(require_auth)])
 
 # ---------- services (stitching / installation) ----------
 @router.get("/services", response_model=list[ServiceJob])
-async def list_services(division: Optional[str] = None):
+async def list_services(division: Optional[str] = None, member: dict = Depends(current_member)):
     q = {"division": division} if division else {}
     docs = await db.services.find(q, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(5000)
-    return [ServiceJob(**d) for d in docs]
+    return [for_member(ServiceJob(**d), member) for d in docs]
 
 
 @router.post("/services", response_model=ServiceJob)
-async def create_service(body: ServiceCreate):
+async def create_service_route(body: ServiceCreate, member: dict = Depends(current_member)):
+    return for_member(await create_service(body), member)
+
+
+async def create_service(body: ServiceCreate) -> ServiceJob:
+    """Also used by customer bills."""
     gross = round(body.qty * body.rate, 2)
     disc = round(gross * body.discount_pct / 100, 2)
     amount = round(gross - disc, 2)
@@ -46,7 +51,7 @@ async def create_service(body: ServiceCreate):
     return job
 
 
-@router.delete("/services/{job_id}", response_model=OkResult)
+@router.delete("/services/{job_id}", response_model=OkResult, dependencies=[Depends(require_owner)])
 async def delete_service(job_id: str):
     if (await db.services.delete_one({"id": job_id})).deleted_count == 0:
         raise HTTPException(status_code=404, detail="Service entry not found")
@@ -54,13 +59,13 @@ async def delete_service(job_id: str):
 
 
 # ---------- manufacturing ----------
-@router.get("/production", response_model=list[ProductionBatch])
+@router.get("/production", response_model=list[ProductionBatch], dependencies=[Depends(require_owner)])
 async def list_production():
     docs = await db.production.find({}, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(5000)
     return [ProductionBatch(**d) for d in docs]
 
 
-@router.post("/production", response_model=ProductionBatch)
+@router.post("/production", response_model=ProductionBatch, dependencies=[Depends(require_owner)])
 async def create_production(body: ProductionCreate):
     finished = await get_row(body.finished_product_id)
     if not finished:
@@ -103,7 +108,7 @@ async def create_production(body: ProductionCreate):
     return batch
 
 
-@router.delete("/production/{batch_id}", response_model=OkResult)
+@router.delete("/production/{batch_id}", response_model=OkResult, dependencies=[Depends(require_owner)])
 async def delete_production(batch_id: str):
     doc = await db.production.find_one({"id": batch_id}, {"_id": 0})
     if not doc:
@@ -118,20 +123,20 @@ async def delete_production(batch_id: str):
 
 
 # ---------- expenses ----------
-@router.get("/expenses", response_model=list[Expense])
+@router.get("/expenses", response_model=list[Expense], dependencies=[Depends(require_owner)])
 async def list_expenses():
     docs = await db.expenses.find({}, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(5000)
     return [Expense(**d) for d in docs]
 
 
-@router.post("/expenses", response_model=Expense)
+@router.post("/expenses", response_model=Expense, dependencies=[Depends(require_owner)])
 async def create_expense(body: ExpenseCreate):
     exp = Expense(**{**body.model_dump(), "date": body.date or today_iso()})
     await db.expenses.insert_one(exp.model_dump())
     return exp
 
 
-@router.delete("/expenses/{expense_id}", response_model=OkResult)
+@router.delete("/expenses/{expense_id}", response_model=OkResult, dependencies=[Depends(require_owner)])
 async def delete_expense(expense_id: str):
     if (await db.expenses.delete_one({"id": expense_id})).deleted_count == 0:
         raise HTTPException(status_code=404, detail="Expense not found")

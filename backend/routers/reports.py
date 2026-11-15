@@ -10,7 +10,7 @@ from typing import Literal, Optional
 from emergentintegrations.llm.chat import LlmChat, StreamDone, TextDelta, UserMessage
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from lib.auth import require_auth
+from lib.auth import require_owner
 from lib.dates import today_iso
 from lib.db import db
 from lib.store import get_settings, list_rows
@@ -24,7 +24,7 @@ from models.ops import (
     PnlRow,
 )
 
-router = APIRouter(tags=["reports"], dependencies=[Depends(require_auth)])
+router = APIRouter(tags=["reports"], dependencies=[Depends(require_owner)])
 DIVISIONS = ["trade", "fabric", "wallpaper", "manufacturing"]
 
 

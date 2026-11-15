@@ -5,7 +5,7 @@ from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from lib.auth import require_auth
+from lib.auth import require_auth, require_owner
 from lib.dates import today_iso
 from lib.db import db
 from lib.store import get_row, get_settings
@@ -169,7 +169,7 @@ async def set_status(order_id: str, body: OrderStatusUpdate):
     return await get_order(order_id)
 
 
-@router.delete("/orders/{order_id}", response_model=OkResult)
+@router.delete("/orders/{order_id}", response_model=OkResult, dependencies=[Depends(require_owner)])
 async def delete_order(order_id: str):
     """Cancelling a bill removes its sales (stock returns) and its service jobs."""
     if (await db.orders.delete_one({"id": order_id})).deleted_count == 0:

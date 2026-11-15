@@ -11,7 +11,7 @@ import { ProductDialog } from "@/components/ProductDialog";
 import { SellDialog } from "@/components/SellDialog";
 import { StockAlerts } from "@/components/StockAlerts";
 import { StockTable } from "@/components/StockTable";
-import { apiDelete } from "@/lib/api";
+import { apiDelete, apiDownload } from "@/lib/api";
 import { DIVISION_LABELS, DIVISION_UNIT, DIVISIONS } from "@/lib/divisions";
 import { errorMessage } from "@/lib/format";
 import { invalidateStock, useProducts, useSettings, useSummary } from "@/lib/queries";
@@ -56,10 +56,10 @@ export default function StockPage() {
           <h1 className="mt-1 font-heading text-3xl font-semibold tracking-tight md:text-4xl">Stock &amp; profit</h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link to="/scan" className={buttonVariants({ size: "lg" })} data-testid="action-scan-bill">
+          <Link to="/scan" className={cn(buttonVariants({ size: "lg" }), "owner-only")} data-testid="action-scan-bill">
             <ScanLine className="size-4" /> Scan bill
           </Link>
-          <Link to="/import" className={buttonVariants({ variant: "secondary", size: "lg" })} data-testid="action-import-excel">
+          <Link to="/import" className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "owner-only")} data-testid="action-import-excel">
             <FileSpreadsheet className="size-4" /> Import Excel
           </Link>
           <Button variant="secondary" size="lg" onClick={() => setSelling({ open: true, product: null })} data-testid="action-quick-sale">
@@ -68,7 +68,7 @@ export default function StockPage() {
         </div>
       </div>
 
-      <KpiRow summary={summary.isError ? undefined : summary.data} currency={settings.currency} loading={summary.isLoading} />
+      <div className="owner-only"><KpiRow summary={summary.isError ? undefined : summary.data} currency={settings.currency} loading={summary.isLoading} /></div>
 
       <StockAlerts rows={all} />
 
@@ -103,10 +103,10 @@ export default function StockPage() {
           />
         </div>
         <div className="ml-auto flex gap-2">
-          <a href="/api/products/export" className={buttonVariants({ variant: "outline" })} data-testid="stock-export-button">
+          <Button variant="outline" className="owner-only" onClick={() => apiDownload("/products/export", "stock.xlsx").catch((e) => toast.error(errorMessage(e)))} data-testid="stock-export-button">
             <Download className="size-4" /> Export Excel
-          </a>
-          <Button variant="outline" onClick={() => setEditing({ open: true, product: null })} data-testid="stock-add-product-button">
+          </Button>
+          <Button variant="outline" className="owner-only" onClick={() => setEditing({ open: true, product: null })} data-testid="stock-add-product-button">
             <Plus className="size-4" /> Add product
           </Button>
         </div>

@@ -13,12 +13,15 @@ load_dotenv(ROOT_DIR / '.env')
 
 # MongoDB connection
 from lib.db import client, ensure_indexes
+from clerk_auth import clerk_router
+from lib.auth import move_retired_roles
 from routers import auth, bills, daily, gst, monthly, ops, orders, products, purchases, reports, sales, settings
 
 
 # Startup runs before the yield, shutdown after it. Add your own setup/teardown here.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await move_retired_roles()
     app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
     yield
     client.close()
@@ -49,6 +52,7 @@ api_router.include_router(gst.router)
 api_router.include_router(daily.router)
 api_router.include_router(purchases.router)
 
+app.include_router(clerk_router)  # /api/clerk/config and /api/__clerk/*
 # Include the router in the main app
 app.include_router(api_router)
 

@@ -2,7 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from lib.auth import require_auth
+from lib.auth import current_member, for_member, require_auth, require_owner
 from lib.dates import today_iso
 from lib.db import db
 from lib.store import get_row
@@ -13,14 +13,19 @@ router = APIRouter(tags=["sales"], dependencies=[Depends(require_auth)])
 
 
 @router.get("/sales", response_model=list[Sale])
-async def list_sales(product_id: Optional[str] = None):
+async def list_sales(product_id: Optional[str] = None, member: dict = Depends(current_member)):
     query = {"product_id": product_id} if product_id else {}
     docs = await db.sales.find(query, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(5000)
-    return [Sale(**d) for d in docs]
+    return [for_member(Sale(**d), member) for d in docs]
 
 
 @router.post("/sales", response_model=Sale)
-async def create_sale(body: SaleCreate):
+async def create_sale_route(body: SaleCreate, member: dict = Depends(current_member)):
+    return for_member(await create_sale(body), member)
+
+
+async def create_sale(body: SaleCreate) -> Sale:
+    """Also used by customer bills."""
     row = await get_row(body.product_id)
     if not row:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -55,7 +60,7 @@ async def create_sale(body: SaleCreate):
     return sale
 
 
-@router.delete("/sales/{sale_id}", response_model=OkResult)
+@router.delete("/sales/{sale_id}", response_model=OkResult, dependencies=[Depends(require_owner)])
 async def delete_sale(sale_id: str):
     res = await db.sales.delete_one({"id": sale_id})
     if res.deleted_count == 0:

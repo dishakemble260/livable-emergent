@@ -167,8 +167,23 @@ export interface ExcelParseResult {
 }
 
 // models/auth.py
-export interface Me {
-  authenticated: boolean;
+// models/auth.py
+export type Role = "owner" | "staff" | "pending";
+
+export interface Member {
+  user_id: string;
+  email: string;
+  name: string;
+  role: Role;
+}
+
+export interface UsersList {
+  roles: Role[];
+  users: Member[];
+}
+
+export interface RoleIn {
+  role: Role;
 }
 
 // Frontend-only: a row in the bill / excel review grid before it is saved.

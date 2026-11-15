@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "./api";
 import { queryClient } from "./queryClient";
 import { DEFAULT_SETTINGS } from "./pricing";
-import type { CustomerSummary, DailyClosing, GstMonth, GstYear, PurchaseOrder, SupplierInfo, Expense, InsightRun, Order, PnlReport, ProductionBatch, Sale, ServiceJob, Settings, StockRow, Summary, Today } from "./types";
+import type { Member, CustomerSummary, DailyClosing, GstMonth, GstYear, PurchaseOrder, SupplierInfo, Expense, InsightRun, Order, PnlReport, ProductionBatch, Sale, ServiceJob, Settings, StockRow, Summary, Today } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -24,6 +24,7 @@ export const keys = {
   suppliers: ["suppliers"] as const,
 };
 
+export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => apiGet<Member>("/me"), staleTime: 60_000 });
 export const useSettings = () => {
   const q = useQuery({ queryKey: keys.settings, queryFn: () => apiGet<Settings>("/settings") });
   return { ...q, settings: q.data ?? DEFAULT_SETTINGS };

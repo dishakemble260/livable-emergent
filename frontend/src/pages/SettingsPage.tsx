@@ -7,12 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NumInput } from "@/components/NumInput";
-import { apiPost, apiPut } from "@/lib/api";
+import { TeamCard } from "@/components/TeamCard";
+import { apiPut } from "@/lib/api";
 import { errorMessage, money } from "@/lib/format";
 import { computeMrp } from "@/lib/pricing";
 import { invalidateStock, keys, useSettings } from "@/lib/queries";
 import { queryClient } from "@/lib/queryClient";
-import type { FormulaMode, Me, Settings } from "@/lib/types";
+import type { FormulaMode, Settings } from "@/lib/types";
 
 const FORMULA_LABELS: Record<FormulaMode, string> = {
   gst_margin: "Cost + GST % + margin %",
@@ -35,7 +36,7 @@ export default function SettingsPage() {
             {!isLoading && <p className="p-6 text-sm text-muted-foreground">Settings could not be loaded right now.</p>}
           </div>
         )}
-        <PinForm />
+        <TeamCard />
       </div>
     </div>
   );
@@ -159,47 +160,6 @@ function PricingForm({ initial }: { initial: Settings }) {
           {save.isPending ? "Saving…" : "Save settings"}
         </Button>
       </div>
-    </form>
-  );
-}
-
-function PinForm() {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const change = useMutation({
-    mutationFn: () => apiPost<Me>("/auth/change-pin", { current_pin: current, new_pin: next }),
-    onSuccess: () => {
-      toast.success("PIN changed");
-      setCurrent("");
-      setNext("");
-    },
-    onError: (e) => toast.error(errorMessage(e)),
-  });
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!/^\d{4,8}$/.test(next)) return void toast.error("New PIN must be 4–8 digits");
-        change.mutate();
-      }}
-      className="h-fit space-y-4 rounded-xl border border-border bg-card p-6"
-      data-testid="pin-change-form"
-    >
-      <div>
-        <h2 className="font-heading text-xl font-semibold">Change PIN</h2>
-        <p className="text-sm text-muted-foreground">The PIN unlocks this app on any device.</p>
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="pc-cur">Current PIN</Label>
-        <Input id="pc-cur" type="password" inputMode="numeric" value={current} onChange={(e) => setCurrent(e.target.value)} data-testid="pin-current-input" />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="pc-new">New PIN (4–8 digits)</Label>
-        <Input id="pc-new" type="password" inputMode="numeric" value={next} onChange={(e) => setNext(e.target.value)} data-testid="pin-new-input" />
-      </div>
-      <Button type="submit" variant="secondary" disabled={change.isPending || !current || !next} data-testid="pin-change-button">
-        {change.isPending ? "Saving…" : "Change PIN"}
-      </Button>
     </form>
   );
 }

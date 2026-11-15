@@ -190,3 +190,11 @@ input[type="number"].no-spin {
   main { padding: 0 !important; max-width: none !important; }
   [data-sonner-toaster] { display: none !important; }
 }
+
+/* Staff never see cost / profit UI (the server also blanks those fields for them). */
+[data-role="staff"] .owner-only {
+  display: none !important;
+}
+[data-role="staff"] .owner-pointer {
+  pointer-events: none;
+}

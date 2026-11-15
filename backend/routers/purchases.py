@@ -2,13 +2,13 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from lib.auth import require_auth
+from lib.auth import require_owner
 from lib.dates import today_iso
 from lib.db import db
 from models.product import OkResult
 from models.purchase import PurchaseLine, PurchaseOrder, PurchaseOrderCreate, SupplierInfo
 
-router = APIRouter(tags=["purchases"], dependencies=[Depends(require_auth)])
+router = APIRouter(tags=["purchases"], dependencies=[Depends(require_owner)])
 r2 = lambda v: round(v + 0.0, 2)  # noqa: E731
 
 

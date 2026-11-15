@@ -39,8 +39,14 @@ pricing_mode per product: `default` (store settings entirely), `multiplier` (cos
 Derived per product: sold_qty, closing_qty = in_qty − sold, investment = cost × in_qty, sold_value = Σrevenue, profit = Σrevenue − Σcost, discount_given = Σ(mrp − price) × qty.
 Sale qty > closing → 400. Bulk: existing code → restock (in_qty += qty, base_cost updated).
 
-## Auth
-Single owner PIN → `POST /api/auth/login {pin}` sets httpOnly cookie `stock_session` (JWT). All other /api routes require it (401 otherwise). Default PIN **1234**.
+## Auth (v6 — Emergent-managed sign-in, replaces the PIN)
+- Clerk via backend/clerk_auth.py (`/api/clerk/config`, `/api/__clerk` prod relay, `require_user`), frontend `components/auth/ClerkAuthProvider.tsx` (dark theme) around <Routes>; pages /sign-in/* and /sign-up/* (Google + email/password). api.ts sends `Authorization: Bearer <getToken()>` (registered by AppShell); exports download via `apiDownload` (blob) so the token is sent.
+- Roles in db.users {user_id, role, env, email, name, created_at}; ROLES = owner > staff > pending (default). First verified sign-in whose email is in env ADMIN_EMAIL (soujanyastirlapur08@gmail.com) → owner; everyone else → pending (no data access, sees "Waiting for approval").
+- lib/auth.py: `current_member`, `require_auth` = owner|staff, `require_owner`, `for_member()` blanks cost fields for staff (base_cost, investment_value, closing_value, cost_of_sold, profit, cost, labour_cost, unit_cost, margin_pct, multiplier, formula_label, recipe).
+- Staff may: GET products/summary (masked), sales list/create (masked), services list/create (masked), orders (all but DELETE), payments, status, customers, daily closing, GET settings, today. Owner only: product create/edit/delete/bulk/export/next-codes, sale/service delete, production, expenses, bills scan + import, P&L, insights + run-now, GST, purchase orders + suppliers, PUT settings, /users.
+- Team: `GET /api/me` (any signed-in, incl. pending), `GET /api/users` + `PATCH /api/users/{user_id}/role` (owner; grant ≤ own role; keep ≥1 owner → 409; unknown user 404). Settings page → Team card.
+- Frontend: nav hides owner pages for staff; `<OwnerOnly>` route wrapper shows "Owner only"; `[data-role=staff] .owner-only` hides cost/profit columns, KPI row, edit/delete buttons.
+- Cron endpoint keeps its own Bearer WEBHOOK_CRON_SECRET (not Clerk).
 
 ## Seed (backend/seed.py, idempotent — only if products empty)
 PRD-0001 Cotton Kurta (default, 20 in, cost 350), PRD-0002 Leggings (×2.5, 40, 120), PRD-0003 Dupatta (5% GST + 60%, 25, 180), PRD-0004 Silk Saree (fixed 3499, 8, 1800), PRD-0005 Kids T-Shirt (default, 30, 95); 5 sales.

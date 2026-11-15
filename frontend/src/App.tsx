@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
-import AppShell from "@/components/AppShell";
+import AppShell, { OwnerOnly } from "@/components/AppShell";
+import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import Customers from "@/pages/Customers";
 import DailyClosing from "@/pages/DailyClosing";
 import GstReport from "@/pages/GstReport";
@@ -24,13 +25,14 @@ import StockPage from "@/pages/StockPage";
 // One <Route> per page in src/pages; BrowserRouter already wraps this in main.tsx.
 export default function App() {
   return (
-    <>
+    <ClerkAuthProvider>
       <Routes>
-        <Route path="/login" element={<Login />} />
+        <Route path="/sign-in/*" element={<Login mode="sign-in" />} />
+        <Route path="/sign-up/*" element={<Login mode="sign-up" />} />
+        <Route path="/login" element={<Navigate to="/sign-in" replace />} />
         <Route element={<><AppShell /><Toaster richColors /></>}>
+          {/* owner + staff */}
           <Route path="/" element={<StockPage />} />
-          <Route path="/scan" element={<ScanBill />} />
-          <Route path="/import" element={<ImportExcel />} />
           <Route path="/sales" element={<Sales />} />
           <Route path="/services" element={<Services />} />
           <Route path="/orders" element={<Orders />} />
@@ -38,17 +40,22 @@ export default function App() {
           <Route path="/orders/:id" element={<OrderBill />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/daily" element={<DailyClosing />} />
-          <Route path="/gst" element={<GstReport />} />
-          <Route path="/purchase-orders" element={<PurchaseOrders />} />
           <Route path="/wallpaper-calc" element={<WallpaperCalc />} />
-          <Route path="/manufacturing" element={<Manufacturing />} />
-          <Route path="/expenses" element={<Expenses />} />
-          <Route path="/reports" element={<Reports />} />
-          <Route path="/insights" element={<Insights />} />
-          <Route path="/settings" element={<SettingsPage />} />
+          {/* owner only */}
+          <Route element={<OwnerOnly />}>
+            <Route path="/scan" element={<ScanBill />} />
+            <Route path="/import" element={<ImportExcel />} />
+            <Route path="/purchase-orders" element={<PurchaseOrders />} />
+            <Route path="/manufacturing" element={<Manufacturing />} />
+            <Route path="/expenses" element={<Expenses />} />
+            <Route path="/reports" element={<Reports />} />
+            <Route path="/gst" element={<GstReport />} />
+            <Route path="/insights" element={<Insights />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </>
+    </ClerkAuthProvider>
   );
 }
