@@ -10,7 +10,7 @@ import { NumInput } from "@/components/NumInput";
 import { modeLabel, PaymentModeSelect } from "@/components/PaymentModeSelect";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { errorMessage, money, qty } from "@/lib/format";
-import { invalidateStock, keys, useSettings } from "@/lib/queries";
+import { invalidateStock, keys, useCurrentCompany, useSettings } from "@/lib/queries";
 import { queryClient } from "@/lib/queryClient";
 import type { OkResult, Order, OrderStatus, PaymentMode } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -52,6 +52,7 @@ export default function OrderBill() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const { settings } = useSettings();
+  const { company } = useCurrentCompany();
   const [confirm, setConfirm] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const [pay, setPay] = useState<number | null>(null);
@@ -147,11 +148,14 @@ export default function OrderBill() {
       ) : (
         <article className="mx-auto max-w-3xl rounded-xl bg-white p-8 text-slate-900 shadow-2xl print:max-w-none print:rounded-none print:p-0 print:shadow-none" data-testid="bill-paper">
           <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
-            <div>
+            <div className="flex items-start gap-3">
+              {company?.logo && <img src={company.logo} alt="" className="max-h-16 max-w-24 object-contain" data-testid="bill-logo" />}
+              <div>
               <h1 className="font-heading text-2xl font-bold" data-testid="bill-shop-name">{settings.shop_name}</h1>
               {settings.shop_address && <p className="text-sm text-slate-600">{settings.shop_address}</p>}
               {settings.shop_phone && <p className="text-sm text-slate-600">Phone: {settings.shop_phone}</p>}
               {o.gst_invoice && settings.gstin && <p className="font-mono text-sm text-slate-700" data-testid="bill-shop-gstin">GSTIN: {settings.gstin}</p>}
+              </div>
             </div>
             <div className="text-right text-sm">
               <p className="font-heading text-lg font-semibold" data-testid="bill-title">{o.gst_invoice ? "TAX INVOICE" : "INVOICE"}</p>

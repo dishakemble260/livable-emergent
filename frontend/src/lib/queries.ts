@@ -3,7 +3,7 @@ import { apiGet } from "./api";
 import { queryClient } from "./queryClient";
 import { DEFAULT_SETTINGS } from "./pricing";
 import { getCompanyId } from "./company";
-import type { AccountOut, CompanyOut, Me, CustomerSummary, DailyClosing, GstMonth, GstYear, PurchaseOrder, SupplierInfo, Expense, InsightRun, Order, PnlReport, ProductionBatch, Sale, ServiceJob, Settings, StockRow, Summary, Today } from "./types";
+import type { BillingOut, PublicConfig, AccountOut, CompanyOut, Me, CustomerSummary, DailyClosing, GstMonth, GstYear, PurchaseOrder, SupplierInfo, Expense, InsightRun, Order, PnlReport, ProductionBatch, Sale, ServiceJob, Settings, StockRow, Summary, Today } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -28,6 +28,8 @@ export const keys = {
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => apiGet<Me>("/me"), staleTime: 60_000 });
 export const useAccount = () => useQuery({ queryKey: ["account"], queryFn: () => apiGet<AccountOut>("/account") });
 export const useCompanies = () => useQuery({ queryKey: ["companies"], queryFn: () => apiGet<CompanyOut[]>("/companies"), staleTime: 30_000 });
+export const useBilling = () => useQuery({ queryKey: ["billing"], queryFn: () => apiGet<BillingOut>("/billing") });
+export const usePublicConfig = () => useQuery({ queryKey: ["public-config"], queryFn: () => apiGet<PublicConfig>("/public/config"), staleTime: 300_000 });
 /** The selected company, only if this person may open it right now. */
 export const useCurrentCompany = () => {
   const q = useCompanies();

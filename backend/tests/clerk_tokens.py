@@ -29,8 +29,14 @@ async def main():
             await db.accounts.update_one({"id": acc["id"]}, {"$set": {"status": "active", "entitlement": {"kind": "complimentary", "note": "test"}}})
             if not await db.companies.find_one({"id": "co-other-test"}):
                 await db.companies.insert_one({"id": "co-other-test", "account_id": acc["id"], "name": "Other Test Co", "archived": False, "created_at": "2026-01-01T00:00:00+00:00"})
-        if role == "pending":
+        if role == "pending":  # fresh sign-up state: no companies, no plan, trial still available
             await db.memberships.delete_many({"user_id": u["id"]})
+            await db.trial_registry.delete_many({"email": email})
+            acc = await db.accounts.find_one({"owner_user_id": u["id"]})
+            if acc:
+                await db.companies.delete_many({"account_id": acc["id"]})
+                await db.payments.delete_many({"account_id": acc["id"]})
+                await db.accounts.delete_one({"id": acc["id"]})
         s = call("POST", "/sessions", {"user_id": u["id"]})
         out[role] = {"id": u["id"], "token": call("POST", f"/sessions/{s['id']}/tokens", {"expires_in_seconds": 3600})["jwt"],
                      "ticket": call("POST", "/sign_in_tokens", {"user_id": u["id"], "expires_in_seconds": 3600})["token"]}

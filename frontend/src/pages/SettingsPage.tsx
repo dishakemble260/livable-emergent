@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NumInput } from "@/components/NumInput";
 import { TeamCard } from "@/components/TeamCard";
+import { LogoCard } from "@/components/LogoCard";
 import { apiPut } from "@/lib/api";
 import { errorMessage, money } from "@/lib/format";
 import { computeMrp } from "@/lib/pricing";
@@ -36,7 +37,7 @@ export default function SettingsPage() {
             {!isLoading && <p className="p-6 text-sm text-muted-foreground">Settings could not be loaded right now.</p>}
           </div>
         )}
-        <TeamCard />
+        <div className="space-y-6"><LogoCard /><TeamCard /></div>
       </div>
     </div>
   );

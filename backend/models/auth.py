@@ -37,6 +37,8 @@ class CompanyOut(BaseModel):
     is_mine: bool  # I own the account this company belongs to
     archived: bool = False
     usable: bool  # account active + entitled and company not archived
+    is_demo: bool = False
+    logo: str = ""  # small data: URL (≤ 300 KB)
     created_at: str = ""
 
 
@@ -78,6 +80,18 @@ class SaOverview(BaseModel):
     users_total: int
     new_registrations: int  # accounts created in the date range
     new_companies: int
+    active_trials: int
+    active_paid: int
+    expired: int
+    revenue_total: float  # paid in range, before GST
+    gst_collected: float
+    collections: float  # incl. GST
+    revenue_by_plan: dict[str, float]
+    pending_payments: int
+    failed_payments: int
+    refunded_payments: int
+    refunded_amount: float
+    renewal_rate: float  # % of paying customers who paid more than once
     date_from: str
     date_to: str
 
@@ -118,6 +132,10 @@ class SaAccountDetail(BaseModel):
     entitlement: Entitlement
     companies: list[SaCompanyRow]
     audit: list[AuditRow]
+
+
+class LogoIn(BaseModel):
+    data_url: str = Field(pattern=r"^data:image/(png|jpeg|webp);base64,", max_length=400_000)
 
 
 class SaEntitlementIn(BaseModel):

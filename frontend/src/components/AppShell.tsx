@@ -4,7 +4,8 @@ import { UserButton, useAuth } from "@clerk/react";
 import { CompanySwitcher } from "@/components/CompanySwitcher";
 import { BarChart3, Boxes, Brain, CalendarCheck, Factory, FileSpreadsheet, FileText, Landmark, Receipt, ScanLine, Scissors, Settings2, ShieldAlert, ShoppingCart, Users, Wallet } from "lucide-react";
 import { setTokenGetter } from "@/lib/api";
-import { useCurrentCompany, useMe } from "@/lib/queries";
+import { useBilling, useCurrentCompany, useMe } from "@/lib/queries";
+import { timeLeft } from "@/lib/razorpay";
 import { queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +30,7 @@ const NAV = [
 export default function AppShell() {
   const { isLoaded, isSignedIn, getToken, userId } = useAuth();
   if (!isLoaded) return <div className="min-h-screen bg-background" data-testid="auth-loading" />;
-  if (!isSignedIn) return <Navigate to="/sign-in" replace />;
+  if (!isSignedIn) return <Navigate to="/welcome" replace />;
   setTokenGetter(() => getToken()); // before any child query runs
   return <SignedInShell userId={userId ?? ""} />;
 }
@@ -47,7 +48,8 @@ function SignedInShell({ userId }: { userId: string }) {
   const me = useMe();
   const { company, data: companies, isError, isLoading } = useCurrentCompany();
   const { pathname } = useLocation();
-  const companyFree = pathname.startsWith("/companies") || pathname.startsWith("/superadmin");
+  const billing = useBilling();
+  const companyFree = ["/companies", "/superadmin", "/billing"].some((p) => pathname.startsWith(p));
 
   if (me.isError || isError) return <Gate icon={ShieldAlert} title="Couldn't load your account" text="Refresh the page to try again." testid="me-error" />;
   if (!me.data || isLoading) return <div className="min-h-screen bg-background" data-testid="me-loading" />;
@@ -84,6 +86,11 @@ function SignedInShell({ userId }: { userId: string }) {
               </NavLink>
             ))}
           </nav>
+          {billing.data?.kind === "trial" && billing.data.active && (
+            <NavLink to="/billing" className="shrink-0 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200 transition-colors duration-150 hover:bg-amber-500/20" data-testid="trial-chip">
+              Trial · {timeLeft(billing.data.expires_at)}
+            </NavLink>
+          )}
           <span className="hidden rounded border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground md:inline" data-testid="current-role-badge">
             {companyFree ? (me.data.platform_role === "superadmin" ? "super admin" : "account") : role}
           </span>

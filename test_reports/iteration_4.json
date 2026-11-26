@@ -1,0 +1,98 @@
+{
+  "iteration": 4,
+  "summary": "Finished the unfinished trial-expiry UI check and added 3 new browser checks (demo-company-read-only-ui, company-logo-ui, superadmin-stage2-ui) covering all newly briefed criteria; backend already had test files for all 4 (company_logo, demo_company, superadmin_plans_revenue, trial_lifecycle) and all 34 backend tests pass. Re-ran the 5 named Stage-1 regression browser checks by name: all passed (superadmin-controls was flaky on first attempt due to Clerk 429 rate-limiting from rapid consecutive sign-ins in this harness, confirmed passing on rerun with a fresh ticket - not an app bug). Main company still has 21 products, confirmed via API. demo-company-read-only-ui was also run against the public preview ingress URL per instructions and passed there too.",
+  "passed": 15,
+  "failed": 0,
+  "bugs": [],
+  "action_items": [
+    "Harness-only: Clerk sign-in tickets are single-use and 1h-lived; each .mjs check embeds a literal ticket per role. Re-running several checks for the same role back-to-back in one session can hit Clerk's 429 rate limit or consume a ticket already used by a prior check in the same run. Always regenerate via `cd /app/backend && python tests/clerk_tokens.py` and splice the fresh ticket into the specific check(s) about to run before a full re-run; this hit superadmin-controls once this iteration and passed cleanly on rerun with a fresh ticket after a short pause.",
+    "Reminder for next agent: running clerk_tokens.py resets the 'pending' account/companies/trial registry every time (by design) - any fixture company created under 'pending' (e.g. for the logo check) will be gone after the next token refresh. This is expected and not a defect."
+  ],
+  "retest_needed": true,
+  "checks": [
+    {
+      "criterion": "Trial expiry restricts access but keeps data (unfinished last time)",
+      "name": "trial-expiry-ui-restricts-access",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Set the pending account's (fresh trial company tscheck-trial-expiry-co) entitlement.expires_at to a past date directly in Mongo; API cross-check: GET /api/products with X-Company-Id of that company -> 402 'An active subscription is needed'; GET /companies shows usable:false for it. UI: /companies shows amber banner 'Your free trial has ended. Your data is safe.' with a 'Choose a plan' (Billing) link, and the company's own Open button is disabled (screenshot trial-expiry-ui-restricts-access-trial-ended-banner.png). Reset pending via clerk_tokens.py afterwards."
+    },
+    {
+      "criterion": "Read-only demo company UI",
+      "name": "demo-company-read-only-ui",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as owner, 'Explore demo' opens 'Demo Furnishings (sample)' with exactly 6 stock rows; P&L reachable (Profit & loss page renders divisional totals). Header company-switcher dropdown lists only 'Liavable design studio' and 'All companies', no 'Demo Furnishings' entry. Also passed run against the public preview URL (https://bill2stock--3g4xmeaa.preview.emergentagent.com)."
+    },
+    {
+      "criterion": "Read-only demo company (API: writes rejected)",
+      "name": "test_tscheck_demo_company.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: POST /expenses, POST /products, PUT /settings on X-Company-Id=co-demo all -> 403; demo visible with is_demo=true to owner/staff/pending/other; acc-demo absent from /superadmin/accounts."
+    },
+    {
+      "criterion": "Company logo UI",
+      "name": "company-logo-ui",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "In pending's fresh trial company, Settings -> Company logo upload (real 10x8 varied-pixel PNG file) shows logo-preview and the header switcher-logo; created a bill (Stitching service, no product dependency) and /orders/:id shows bill-logo image (screenshot company-logo-ui-bill-with-logo.png, toast 'Logo saved - it now prints on your bills'); Remove button cleared logo-preview back to the placeholder icon."
+    },
+    {
+      "criterion": "Company logo (API: admin can set/clear, staff rejected)",
+      "name": "test_tscheck_company_logo.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: PUT/DELETE /company/logo on own trial company -> 200 with logo round-tripping through GET /companies; staff PUT on main company -> 403."
+    },
+    {
+      "criterion": "Super Admin Stage 2 UI",
+      "name": "superadmin-stage2-ui",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Overview shows sa-tile-collections/revenue/active-trials/renewal-rate. Plans & settings: changed Monthly price input from 999->1099, saved (toast + disabled save button), /welcome landing page showed landing-plan-monthly containing '1,099', then reverted to 999 and verified via /api/public/config = 999 after. Payments tab table + sa-payments-export button visible. In 'Other Test Subscriber' sheet: Assign plan (no payment) set entitlement to monthly, Extend days (+5) added an 'extend' audit row (sa-detail-audit contained 'extend' and 'plan'), then restored via 'Give complimentary access' - confirmed account back to entitlement.kind=complimentary via Mongo read."
+    },
+    {
+      "criterion": "Super Admin Stage 2 (API: config/plan/extend audited, no revenue impact)",
+      "name": "test_tscheck_superadmin_plans_revenue.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: non-super -> 403 on PUT /superadmin/config; monthly price round-trip 999->1099->999 reflected in /api/public/config; overview has active_trials/collections/revenue_total/renewal_rate; plan.assign + extend on 'other' account left collections unchanged and both actions appear in /superadmin/audit; restored complimentary in finally block."
+    },
+    {
+      "criterion": "Stage 1 regression: existing data preserved in main company",
+      "name": "existing-data-preserved-main-company",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Re-ran by name with a fresh owner ticket. Opened 'Liavable design studio'; stock table shows exactly 21 rows; Sales/Orders/Customers/Expenses/Reports/GST tabs all load without error. Cross-checked via API: GET /api/products for the main company id returned 21 items."
+    },
+    {
+      "criterion": "Stage 1 regression: company selection required (UI redirect)",
+      "name": "no-company-selected-redirects-to-companies",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Re-ran by name with a fresh pending ticket; landed on /companies with no own company, navigating to / bounced back to /companies."
+    },
+    {
+      "criterion": "Stage 1 regression: staff limited view inside a company",
+      "name": "staff-limited-view-in-company",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Re-ran by name with a fresh staff ticket; nav-reports/nav-gst/nav-settings absent, owner-only cost/profit columns hidden."
+    },
+    {
+      "criterion": "Stage 1 regression: Super Admin controls",
+      "name": "superadmin-controls",
+      "lane": "browser",
+      "status": "flaky",
+      "evidence": "First attempt hit Clerk 429 (rapid consecutive sign-ins across checks run in this same iteration) - not an app bug. Passed cleanly on rerun ~20s later with a fresh super ticket: overview tiles populated, customer search filters, suspend/reactivate/remove-access/grant-complimentary cycle works on 'Other Test' via the account sheet, audit log lists the actions, account left active+complimentary."
+    },
+    {
+      "criterion": "Stage 1 regression: team and company management",
+      "name": "team-and-company-management",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Re-ran by name with a fresh owner+other ticket pair. Owner Settings->Team shows members, adding nobody@example.com shows an error toast. 'other' creates/opens a unique tscheck-QA Temp Co, switches back to 'Other Test Co' via the header switcher with no crash, then archives the temp company (ARCHIVED badge, Open disabled)."
+    }
+  ]
+}

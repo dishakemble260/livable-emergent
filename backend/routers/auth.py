@@ -4,11 +4,11 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from lib.auth import (audit, company_access, current_member, current_user, entitlement_active, get_or_create_account, now_iso,
+from lib.auth import (DEMO_COMPANY_ID, audit, company_access, current_member, current_user, entitlement_active, get_or_create_account, now_iso,
                       require_owner)
 from lib.db import db
 from lib.tenant import company_scope
-from models.auth import AccountOut, CompanyCreate, CompanyOut, CompanyUpdate, Entitlement, Me, MemberAdd, MemberOut, MemberRole
+from models.auth import LogoIn, AccountOut, CompanyCreate, CompanyOut, CompanyUpdate, Entitlement, Me, MemberAdd, MemberOut, MemberRole
 from models.product import OkResult
 
 router = APIRouter(tags=["companies"])
@@ -44,8 +44,12 @@ async def my_companies(user: dict = Depends(current_user)):
         if c.get("archived") and not is_mine:
             continue
         out.append(CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role="admin" if is_mine else roles[c["id"]],
-                              is_mine=is_mine, archived=bool(c.get("archived")), created_at=c.get("created_at", ""),
+                              is_mine=is_mine, archived=bool(c.get("archived")), created_at=c.get("created_at", ""), logo=c.get("logo", ""),
                               usable=not c.get("archived") and entitlement_active(acc)))
+    demo = await db.companies.find_one({"id": DEMO_COMPANY_ID}, {"_id": 0})
+    if demo:
+        out.append(CompanyOut(id=demo["id"], name=demo["name"], account_id=demo["account_id"], role="admin", is_mine=False, is_demo=True,
+                              usable=True, created_at=demo.get("created_at", "")))
     return out
 
 
@@ -138,6 +142,25 @@ async def remove_member(user_id: str, member: dict = Depends(require_owner)):
         raise HTTPException(status_code=404, detail="Not a member of this company")
     await audit(member, "member.remove", "user", user_id, "", member["account_id"])
     return OkResult(ok=True)
+
+
+@router.put("/company/logo", response_model=CompanyOut)
+async def set_logo(body: LogoIn, member: dict = Depends(require_owner)):
+    await db.companies.update_one({"id": member["company_id"]}, {"$set": {"logo": body.data_url}})
+    await audit(member, "company.logo", "company", member["company_id"], "logo updated", member["account_id"])
+    return (await _company_out(member))
+
+
+@router.delete("/company/logo", response_model=CompanyOut)
+async def remove_logo(member: dict = Depends(require_owner)):
+    await db.companies.update_one({"id": member["company_id"]}, {"$set": {"logo": ""}})
+    return (await _company_out(member))
+
+
+async def _company_out(member: dict) -> CompanyOut:
+    c = await db.companies.find_one({"id": member["company_id"]}, {"_id": 0})
+    return CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role=member["role"], is_mine=True, usable=True,
+                      logo=c.get("logo", ""), created_at=c.get("created_at", ""))
 
 
 _ = current_member  # re-exported dependency used by other routers

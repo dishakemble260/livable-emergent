@@ -2,14 +2,17 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Archive, ArchiveRestore, Building2, Crown, Plus, Sparkles } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Archive, ArchiveRestore, Building2, Crown, Eye, Plus, Sparkles } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
+import { timeLeft } from "@/lib/razorpay";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { apiPatch, apiPost } from "@/lib/api";
 import { getCompanyId, selectCompany } from "@/lib/company";
 import { errorMessage } from "@/lib/format";
-import { useAccount, useCompanies, useMe } from "@/lib/queries";
+import { useAccount, useBilling, useCompanies, useMe } from "@/lib/queries";
 import { queryClient } from "@/lib/queryClient";
 import type { CompanyOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -21,8 +24,11 @@ export default function Companies() {
   const companies = useCompanies();
   const [name, setName] = useState("");
   const [archiving, setArchiving] = useState<CompanyOut | null>(null);
+  const billing = useBilling().data;
   const acc = account.data;
-  const list = companies.data ?? [];
+  const all = companies.data ?? [];
+  const list = all.filter((c) => !c.is_demo);
+  const demo = all.find((c) => c.is_demo);
   const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: ["companies"] }), queryClient.invalidateQueries({ queryKey: ["account"] })]);
 
   const open = (c: CompanyOut) => {
@@ -67,12 +73,18 @@ export default function Companies() {
           <div className="text-sm">
             {acc.is_platform_owner ? (
               <p><b>Platform owner account</b> — complimentary forever, all features, never counted as revenue.</p>
+            ) : acc.entitled && billing?.kind === "trial" ? (
+              <p data-testid="account-trial-text"><b>Free trial</b> — {timeLeft(billing.expires_at)}, ends {billing.expires_at ? new Date(billing.expires_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : ""}. <Link to="/billing" className="underline">Choose a plan</Link> any time.</p>
+            ) : acc.entitled && billing?.kind === "paid" ? (
+              <p><b>{billing.plan_name} plan</b> — valid until {billing.expires_at?.slice(0, 10)}. <Link to="/billing" className="underline">Billing</Link></p>
             ) : acc.entitled ? (
               <p><b>Complimentary access</b>{acc.entitlement.note ? ` — ${acc.entitlement.note}` : ""}</p>
+            ) : billing && billing.kind !== "none" ? (
+              <p data-testid="account-expired-text"><b>Your {billing.kind === "trial" ? "free trial" : "plan"} has ended.</b> Your data is safe. <Link to="/billing" className="underline">Choose a plan</Link> to open your companies again.</p>
             ) : acc.status === "suspended" ? (
               <p><b>Your account is suspended.</b> Please contact support.</p>
             ) : (
-              <p><b>Your account isn't activated yet.</b> Free trials and subscription plans are coming soon. If a company admin added you to their team, it appears below.</p>
+              <p><b>No plan yet.</b> {billing?.trial_available ? "Start your free trial on the Billing page" : "Choose a plan on the Billing page"} to create companies. <Link to="/billing" className="underline" data-testid="account-billing-link">Go to Billing</Link>. If a company admin added you to their team, it appears below.</p>
             )}
           </div>
         </div>
@@ -108,6 +120,15 @@ export default function Companies() {
           </div>
         ))}
       </div>
+
+      {demo && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-sky-500/30 bg-sky-500/10 p-4" data-testid="demo-company-card">
+          <Eye className="size-5 text-sky-300" />
+          <p className="flex-1 text-sm"><b>{demo.name}</b> — a read-only sample shop to explore every feature. Nothing you do there changes real data.</p>
+          <Button size="sm" variant="secondary" onClick={() => open(demo)} data-testid="open-demo-company">Explore demo</Button>
+          <Link to="/billing" className={buttonVariants({ size: "sm", variant: "ghost" })}>Billing</Link>
+        </div>
+      )}
 
       {acc?.entitled && (
         <form

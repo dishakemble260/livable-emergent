@@ -12,7 +12,7 @@ Company level (owner of the account = admin of every company in it; others via d
 
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 from fastapi import Depends, HTTPException, Request
@@ -75,10 +75,46 @@ async def require_superadmin(user: dict = Depends(current_user)) -> dict:
     return user
 
 
+GRACE = {"days": 0}  # platform grace period after expiry; kept in sync by lib/billing.get_config / save_config
+DEMO_COMPANY_ID = "co-demo"
+
+
 def entitlement_active(account: dict) -> bool:
-    """Stage 1: complimentary only. Stage 2 adds trial and paid plans with expiry dates."""
+    """complimentary: forever. trial / paid: until expires_at (+ grace days). Suspended: never."""
+    if account.get("status", "active") != "active":
+        return False
     ent = account.get("entitlement") or {}
-    return account.get("status", "active") == "active" and ent.get("kind") == "complimentary"
+    if ent.get("kind") == "complimentary":
+        return True
+    if ent.get("kind") in ("trial", "paid") and ent.get("expires_at"):
+        return datetime.now(timezone.utc) <= datetime.fromisoformat(ent["expires_at"]) + timedelta(days=GRACE["days"])
+    return False
+
+
+async def trial_available(account: dict, user: dict) -> bool:
+    if account.get("trial_used") or account.get("is_platform_owner") or (account.get("entitlement") or {}).get("kind", "none") != "none":
+        return False
+    email = (user.get("email") or "").lower()
+    return bool(email) and not await db.trial_registry.find_one({"email": email})
+
+
+async def start_trial_if_allowed(account: dict, user: dict) -> bool:
+    """One trial per account and per verified email, ever (registry survives account changes)."""
+    if not await trial_available(account, user):
+        return False
+    from lib.billing import get_config  # late import: billing imports this module
+    days = (await get_config()).trial_days
+    res = await db.trial_registry.update_one({"email": user["email"].lower()},
+                                             {"$setOnInsert": {"email": user["email"].lower(), "account_id": account["id"], "at": now_iso()}},
+                                             upsert=True)
+    if res.upserted_id is None or days <= 0:
+        return False
+    now = datetime.now(timezone.utc)
+    ent = {"kind": "trial", "plan_name": "Free trial", "note": f"{days}-day free trial", "granted_by": "trial",
+           "granted_at": now.isoformat(), "started_at": now.isoformat(), "expires_at": (now + timedelta(days=days)).isoformat()}
+    await db.accounts.update_one({"id": account["id"]}, {"$set": {"entitlement": ent, "trial_used": True}})
+    account.update(entitlement=ent, trial_used=True)
+    return True
 
 
 async def get_or_create_account(user: dict) -> dict:
@@ -89,6 +125,7 @@ async def get_or_create_account(user: dict) -> dict:
            "name": user.get("name") or user.get("email", ""), "status": "active",
            "entitlement": {"kind": "none"}, "is_platform_owner": False, "created_at": now_iso()}
     await db.accounts.insert_one(dict(acc))
+    await start_trial_if_allowed(acc, user)  # the 2-day trial starts with the verified sign-up
     return acc
 
 
@@ -98,6 +135,8 @@ async def company_access(user_id: str, company_id: str) -> tuple[dict, dict, str
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
     account = await db.accounts.find_one({"id": company["account_id"]}, {"_id": 0}) or {}
+    if company.get("is_demo"):  # everyone signed in may look around the sample company (read-only below)
+        return company, account, "admin"
     if account.get("owner_user_id") == user_id:
         return company, account, "admin"
     m = await db.memberships.find_one({"company_id": company_id, "user_id": user_id}, {"_id": 0})
@@ -119,6 +158,8 @@ async def current_member(request: Request, user: dict = Depends(current_user)) -
         raise HTTPException(status_code=403, detail="This account is suspended — contact support")
     if not entitlement_active(account):
         raise HTTPException(status_code=402, detail="An active subscription is needed to use this company")
+    if company.get("is_demo") and request.method not in ("GET", "HEAD", "OPTIONS"):
+        raise HTTPException(status_code=403, detail="The demo is read-only — start your free trial to make changes")
     set_company(cid)
     return {**user, "role": role, "company_id": cid, "account_id": account["id"]}
 

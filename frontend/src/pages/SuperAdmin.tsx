@@ -12,7 +12,10 @@ import { apiDownload, apiGet, apiPost } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { useMe } from "@/lib/queries";
 import { queryClient } from "@/lib/queryClient";
-import type { AuditRow, SaAccountDetail, SaAccountRow, SaOverview } from "@/lib/types";
+import { inr } from "@/lib/razorpay";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { AuditRow, PlatformConfig, SaAccountDetail, SaAccountRow, SaOverview, SaPaymentRow } from "@/lib/types";
+import { apiPut } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const PRESETS = [
@@ -60,6 +63,17 @@ export default function SuperAdmin() {
         { id: "users", label: "Users (all companies)", v: o.users_total },
         { id: "new-registrations", label: "New registrations", v: o.new_registrations },
         { id: "new-companies", label: "New companies", v: o.new_companies },
+        { id: "active-trials", label: "Active trials", v: o.active_trials },
+        { id: "active-paid", label: "Active paid", v: o.active_paid },
+        { id: "expired", label: "Expired", v: o.expired },
+        { id: "collections", label: "Collections (incl. GST)", v: inr(o.collections) },
+        { id: "revenue", label: "Revenue (before GST)", v: inr(o.revenue_total) },
+        { id: "gst", label: "GST collected", v: inr(o.gst_collected) },
+        ...Object.entries(o.revenue_by_plan).map(([k, v]) => ({ id: `plan-${k.toLowerCase()}`, label: `${k} revenue`, v: inr(v) })),
+        { id: "pending", label: "Pending payments", v: o.pending_payments },
+        { id: "failed", label: "Failed payments", v: o.failed_payments },
+        { id: "refunded", label: "Refunds", v: `${o.refunded_payments} · ${inr(o.refunded_amount)}` },
+        { id: "renewal-rate", label: "Renewal rate", v: `${o.renewal_rate}%` },
       ]
     : [];
 
@@ -77,6 +91,8 @@ export default function SuperAdmin() {
         <TabsList>
           <TabsTrigger value="overview" data-testid="sa-tab-overview">Overview</TabsTrigger>
           <TabsTrigger value="customers" data-testid="sa-tab-customers">Customers</TabsTrigger>
+          <TabsTrigger value="payments" data-testid="sa-tab-payments">Payments</TabsTrigger>
+          <TabsTrigger value="config" data-testid="sa-tab-config">Plans &amp; settings</TabsTrigger>
           <TabsTrigger value="audit" data-testid="sa-tab-audit">Audit log</TabsTrigger>
         </TabsList>
 
@@ -101,7 +117,7 @@ export default function SuperAdmin() {
               </div>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">"New registrations" and "New companies" follow the date filter; the other numbers are today's totals.</p>
+          <p className="text-xs text-muted-foreground">Registrations, companies, revenue, payments and refunds follow the date filter; customer and plan counts are today's totals. Your complimentary owner account is never counted as revenue.</p>
         </TabsContent>
 
         <TabsContent value="customers" className="mt-4 space-y-3">
@@ -146,12 +162,105 @@ export default function SuperAdmin() {
           </div>
         </TabsContent>
 
+        <TabsContent value="payments" className="mt-4"><PaymentsTab /></TabsContent>
+        <TabsContent value="config" className="mt-4"><ConfigTab /></TabsContent>
+
         <TabsContent value="audit" className="mt-4">
           <AuditTable rows={audit.data ?? []} testid="sa-audit-table" />
         </TabsContent>
       </Tabs>
 
       <AccountSheet id={openId} onClose={() => setOpenId("")} />
+    </div>
+  );
+}
+
+function PaymentsTab() {
+  const [status, setStatus] = useState("all");
+  const q = useQuery({ queryKey: ["sa", "payments", status], queryFn: () => apiGet<SaPaymentRow[]>(`/superadmin/payments?status=${status === "all" ? "" : status}`) });
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={status} onValueChange={(v: string) => setStatus(v)}>
+          <SelectTrigger className="w-[160px]" data-testid="sa-payments-status"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {["all", "paid", "created", "failed", "cancelled", "refunded"].map((s) => <SelectItem key={s} value={s}>{s === "created" ? "pending" : s}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Button variant="outline" className="ml-auto" onClick={() => apiDownload("/superadmin/payments/export", "subscription-payments.xlsx").catch((e) => toast.error(errorMessage(e)))} data-testid="sa-payments-export"><Download className="size-4" /> Export Excel</Button>
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <Table data-testid="sa-payments-table">
+          <TableHeader>
+            <TableRow className="bg-muted/60 hover:bg-muted/60">
+              <TableHead>Customer</TableHead><TableHead>Plan</TableHead><TableHead className="text-right">Amount</TableHead><TableHead className="text-right">GST</TableHead>
+              <TableHead className="text-right">Total</TableHead><TableHead>Paid</TableHead><TableHead>Valid until</TableHead><TableHead>Transaction</TableHead><TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {q.data?.length === 0 && <TableRow><TableCell colSpan={9} className="py-8 text-center text-muted-foreground">No payments.</TableCell></TableRow>}
+            {(q.data ?? []).map((p) => (
+              <TableRow key={p.id} className="even:bg-muted/30" data-testid={`sa-payment-${p.id}`}>
+                <TableCell><div className="font-medium">{p.account_name}</div><div className="text-xs text-muted-foreground">{p.owner_email} · {p.companies}</div></TableCell>
+                <TableCell>{p.plan_name}<div className="text-xs text-muted-foreground">{p.renewal}</div></TableCell>
+                <TableCell className="text-right font-mono">{inr(p.base)}</TableCell>
+                <TableCell className="text-right font-mono">{inr(p.gst)}</TableCell>
+                <TableCell className="text-right font-mono">{inr(p.total)}</TableCell>
+                <TableCell className="font-mono text-xs">{(p.paid_at || p.created_at).slice(0, 10)}</TableCell>
+                <TableCell className="font-mono text-xs">{p.period_end.slice(0, 10)}</TableCell>
+                <TableCell className="font-mono text-[11px] text-muted-foreground">{p.razorpay_payment_id || p.razorpay_order_id}</TableCell>
+                <TableCell>{p.status === "created" ? "pending" : p.status}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
+
+function ConfigTab() {
+  const q = useQuery({ queryKey: ["sa", "config"], queryFn: () => apiGet<PlatformConfig>("/superadmin/config") });
+  const [draft, setDraft] = useState<PlatformConfig | null>(null);
+  const c = draft ?? q.data;
+  const save = useMutation({
+    mutationFn: (body: PlatformConfig) => apiPut<PlatformConfig>("/superadmin/config", body),
+    onSuccess: async () => {
+      toast.success("Platform settings saved");
+      setDraft(null);
+      await queryClient.invalidateQueries({ queryKey: ["sa"] });
+      await queryClient.invalidateQueries({ queryKey: ["public-config"] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  if (!c) return <p className="text-muted-foreground">Loading…</p>;
+  const set = (patch: Partial<PlatformConfig>) => setDraft({ ...c, ...patch });
+  const num = (v: string) => (v === "" ? 0 : Number(v));
+  const field = (k: keyof PlatformConfig, label: string, type = "text") => (
+    <label className="space-y-1 text-sm">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <Input type={type} value={String(c[k])} onChange={(e) => set({ [k]: type === "number" ? num(e.target.value) : e.target.value } as Partial<PlatformConfig>)} data-testid={`sa-config-${k}`} />
+    </label>
+  );
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 md:grid-cols-3">
+        {c.plans.map((p, i) => (
+          <div key={p.id} className="space-y-2 rounded-xl border border-border bg-card p-4" data-testid={`sa-config-plan-${p.id}`}>
+            <Input value={p.name} onChange={(e) => set({ plans: c.plans.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs text-muted-foreground">Price (₹, before GST)<Input type="number" value={p.price} onChange={(e) => set({ plans: c.plans.map((x, j) => (j === i ? { ...x, price: num(e.target.value) } : x)) })} data-testid={`sa-config-plan-${p.id}-price`} /></label>
+              <label className="text-xs text-muted-foreground">Days<Input type="number" value={p.days} onChange={(e) => set({ plans: c.plans.map((x, j) => (j === i ? { ...x, days: num(e.target.value) } : x)) })} /></label>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-4">
+        {field("gst_pct", "GST %", "number")}{field("trial_days", "Free trial days", "number")}{field("grace_days", "Grace days after expiry", "number")}{field("sac", "SAC code")}
+        {field("seller_name", "Your business name (on invoices)")}{field("seller_gstin", "Your GSTIN")}{field("seller_state", "Your state")}{field("seller_address", "Your address")}
+        {field("support_email", "Support email")}{field("support_phone", "Support phone / WhatsApp")}
+      </div>
+      <Button onClick={() => save.mutate(c)} disabled={!draft || save.isPending} data-testid="sa-config-save">Save platform settings</Button>
     </div>
   );
 }
@@ -186,6 +295,8 @@ function AuditTable({ rows, testid }: { rows: AuditRow[]; testid: string }) {
 
 function AccountSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const [note, setNote] = useState("");
+  const [planId, setPlanId] = useState("monthly");
+  const [days, setDays] = useState("7");
   const detail = useQuery({ queryKey: ["sa", "account", id], queryFn: () => apiGet<SaAccountDetail>(`/superadmin/accounts/${id}`), enabled: !!id });
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body: object }) => apiPost<SaAccountRow>(`/superadmin/accounts/${id}/${path}`, body),
@@ -229,7 +340,16 @@ function AccountSheet({ id, onClose }: { id: string; onClose: () => void }) {
                     <Button size="sm" variant="secondary" onClick={() => act.mutate({ path: "status", body: { status: "active", reason: note } })} disabled={act.isPending} data-testid="sa-reactivate">Reactivate</Button>
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground">Removing access or suspending never deletes the customer's data.</p>
+                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
+                  <Select value={planId} onValueChange={(v: string) => setPlanId(v)}>
+                    <SelectTrigger size="sm" className="w-[130px]" data-testid="sa-assign-plan-select"><SelectValue /></SelectTrigger>
+                    <SelectContent>{["monthly", "quarterly", "yearly"].map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <Button size="sm" variant="secondary" onClick={() => act.mutate({ path: "plan", body: { plan_id: planId, note } })} disabled={act.isPending} data-testid="sa-assign-plan">Assign plan (no payment)</Button>
+                  <Input value={days} onChange={(e) => setDays(e.target.value)} className="h-8 w-16 font-mono" data-testid="sa-extend-days" />
+                  <Button size="sm" variant="secondary" onClick={() => act.mutate({ path: "extend", body: { days: Number(days), note } })} disabled={act.isPending || !(Number(days) > 0)} data-testid="sa-extend">Extend days</Button>
+                </div>
+                <p className="text-xs text-muted-foreground">Removing access or suspending never deletes the customer's data. Manually assigned plans are not counted as revenue.</p>
               </div>
             ) : (
               <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200" data-testid="sa-owner-note">Your own account: complimentary forever, can't be suspended, never counted as revenue.</p>

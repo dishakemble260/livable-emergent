@@ -6,3 +6,9 @@ crons:
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     method: POST
     enabled: true
+  - name: billing-reminders
+    description: "Every day at 9:30 IST, email subscribers whose trial ends within 1 day or plan within 3 days"
+    cron: "0 4 * * *"
+    endpoint: "{{BASE_URL}}/api/cron/billing-reminders"
+    method: POST
+    enabled: true

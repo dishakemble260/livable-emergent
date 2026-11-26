@@ -13,15 +13,19 @@ load_dotenv(ROOT_DIR / '.env')
 
 # MongoDB connection
 from lib.db import client, ensure_indexes, raw_db
+from lib.billing import get_config
+from lib.demo import ensure_demo
 from lib.migrate import migrate_to_companies
 from clerk_auth import clerk_router
-from routers import auth, superadmin, bills, daily, gst, monthly, ops, orders, products, purchases, reports, sales, settings
+from routers import auth, billing, superadmin, bills, daily, gst, monthly, ops, orders, products, purchases, reports, sales, settings
 
 
 # Startup runs before the yield, shutdown after it. Add your own setup/teardown here.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await migrate_to_companies(raw_db)  # idempotent single-shop → companies upgrade
+    await get_config()  # loads the grace period
+    asyncio.create_task(ensure_demo())  # read-only sample company (seeded once)
     app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
     yield
     client.close()
@@ -41,6 +45,7 @@ async def root():
 
 api_router.include_router(auth.router)
 api_router.include_router(superadmin.router)
+api_router.include_router(billing.router)
 api_router.include_router(settings.router)
 api_router.include_router(products.router)
 api_router.include_router(sales.router)

@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from lib.auth import audit, entitlement_active, now_iso, require_superadmin
+from lib.billing import apply_plan, get_config, save_config
+from models.billing import PlatformConfig, SaExtendIn, SaPaymentRow, SaPlanIn
 from lib.dates import today_iso
 from lib.db import db
 from models.auth import AuditRow, Entitlement, SaAccountDetail, SaAccountRow, SaCompanyRow, SaEntitlementIn, SaOverview, SaStatusIn
@@ -33,7 +35,9 @@ def _range(preset: str, date_from: str | None, date_to: str | None) -> tuple[str
 
 
 async def _rows(q: str = "") -> list[SaAccountRow]:
-    flt = {"$or": [{"name": {"$regex": q, "$options": "i"}}, {"owner_email": {"$regex": q, "$options": "i"}}]} if q else {}
+    flt: dict = {"is_demo": {"$ne": True}}
+    if q:
+        flt["$or"] = [{"name": {"$regex": q, "$options": "i"}}, {"owner_email": {"$regex": q, "$options": "i"}}]
     companies: dict[str, list[dict]] = {}
     async for c in db.companies.find({}, {"_id": 0, "id": 1, "account_id": 1}):
         companies.setdefault(c["account_id"], []).append(c)
@@ -57,8 +61,30 @@ async def overview(preset: str = Query("month", pattern="^(today|week|month|year
                    date_from: str | None = None, date_to: str | None = None):
     a, b = _range(preset, date_from, date_to)
     end = b + "T23:59:59.999999+00:00"
-    accs = [x async for x in db.accounts.find({}, {"_id": 0})]
+    accs = [x async for x in db.accounts.find({"is_demo": {"$ne": True}}, {"_id": 0})]
+    real = {x["id"] for x in accs if not x.get("is_platform_owner")}
+    pays = [p async for p in db.payments.find({"account_id": {"$in": list(real)}}, {"_id": 0})]
+    paid = [p for p in pays if p["status"] == "paid" and a <= p.get("paid_at", "")[:10] and p.get("paid_at", "") <= end]
+    by_plan: dict[str, float] = {}
+    for p in paid:
+        by_plan[p["plan_name"]] = round(by_plan.get(p["plan_name"], 0) + p["base"], 2)
+    paid_count: dict[str, int] = {}
+    for p in pays:
+        if p["status"] in ("paid", "refunded"):
+            paid_count[p["account_id"]] = paid_count.get(p["account_id"], 0) + 1
+    kinds = [(x.get("entitlement") or {}).get("kind", "none") for x in accs]
+    in_range = [p for p in pays if a <= p.get("created_at", "")[:10] and p.get("created_at", "") <= end]
+    refunded = [p for p in pays if p["status"] == "refunded" and a <= p.get("refunded_at", "")[:10] and p.get("refunded_at", "") <= end]
     return SaOverview(
+        active_trials=sum(1 for x, k in zip(accs, kinds) if k == "trial" and entitlement_active(x)),
+        active_paid=sum(1 for x, k in zip(accs, kinds) if k == "paid" and entitlement_active(x)),
+        expired=sum(1 for x, k in zip(accs, kinds) if k in ("trial", "paid") and not entitlement_active(x)),
+        revenue_total=round(sum(p["base"] for p in paid), 2), gst_collected=round(sum(p["gst"] for p in paid), 2),
+        collections=round(sum(p["total"] for p in paid), 2), revenue_by_plan=by_plan,
+        pending_payments=sum(1 for p in in_range if p["status"] == "created"),
+        failed_payments=sum(1 for p in in_range if p["status"] == "failed"),
+        refunded_payments=len(refunded), refunded_amount=round(sum(p["total"] for p in refunded), 2),
+        renewal_rate=round(100 * sum(1 for n in paid_count.values() if n > 1) / len(paid_count), 1) if paid_count else 0.0,
         customers=len(accs),
         complimentary=sum(1 for x in accs if (x.get("entitlement") or {}).get("kind") == "complimentary"),
         entitled=sum(1 for x in accs if entitlement_active(x)),
@@ -133,6 +159,82 @@ async def set_status(account_id: str, body: SaStatusIn, admin: dict = Depends(re
     await db.accounts.update_one({"id": account_id}, {"$set": {"status": body.status}})
     await audit(admin, f"superadmin.status.{body.status}", "account", account_id, body.reason, account_id)
     return next(r for r in await _rows() if r.id == account_id)
+
+
+@router.get("/config", response_model=PlatformConfig)
+async def config():
+    return await get_config()
+
+
+@router.put("/config", response_model=PlatformConfig)
+async def put_config(body: PlatformConfig, admin: dict = Depends(require_superadmin)):
+    if len({p.id for p in body.plans}) != len(body.plans) or not body.plans:
+        raise HTTPException(status_code=400, detail="Each plan needs a unique id")
+    await save_config(body)
+    await audit(admin, "superadmin.config", "platform", "main", ", ".join(f"{p.name} ₹{p.price}" for p in body.plans) + f", GST {body.gst_pct}%, grace {body.grace_days}d")
+    return body
+
+
+@router.post("/accounts/{account_id}/plan", response_model=SaAccountRow)
+async def assign_plan(account_id: str, body: SaPlanIn, admin: dict = Depends(require_superadmin)):
+    a = await _account(account_id)
+    if a.get("is_platform_owner"):
+        raise HTTPException(status_code=409, detail="The platform owner's account always stays complimentary")
+    plan = next((p for p in (await get_config()).plans if p.id == body.plan_id), None)
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    await apply_plan(account_id, plan.id, plan.name, plan.days, f"manual:{admin.get('email', '')}", body.note)
+    await audit(admin, "superadmin.plan.assign", "account", account_id, f"{plan.name} (no payment) {body.note}", account_id)
+    return next(r for r in await _rows() if r.id == account_id)
+
+
+@router.post("/accounts/{account_id}/extend", response_model=SaAccountRow)
+async def extend(account_id: str, body: SaExtendIn, admin: dict = Depends(require_superadmin)):
+    a = await _account(account_id)
+    ent = a.get("entitlement") or {}
+    if ent.get("kind") == "complimentary":
+        raise HTTPException(status_code=409, detail="Complimentary access never expires")
+    await apply_plan(account_id, ent.get("plan_id", "manual"), ent.get("plan_name") or "Manual extension", body.days,
+                     f"manual:{admin.get('email', '')}", body.note)
+    await audit(admin, "superadmin.extend", "account", account_id, f"+{body.days} days {body.note}", account_id)
+    return next(r for r in await _rows() if r.id == account_id)
+
+
+async def _payment_rows(status: str = "") -> list[SaPaymentRow]:
+    accs = {x["id"]: x async for x in db.accounts.find({}, {"_id": 0})}
+    names: dict[str, list[str]] = {}
+    async for c in db.companies.find({}, {"_id": 0, "account_id": 1, "name": 1}):
+        names.setdefault(c["account_id"], []).append(c["name"])
+    rows, seen = [], {}
+    async for p in db.payments.find({"status": status} if status else {}, {"_id": 0}).sort("created_at", 1):
+        acc = accs.get(p["account_id"], {})
+        n = seen.get(p["account_id"], 0)
+        if p["status"] in ("paid", "refunded"):
+            seen[p["account_id"]] = n + 1
+        rows.append(SaPaymentRow(**p, account_name=acc.get("name", ""), owner_email=acc.get("owner_email", ""),
+                                 companies=", ".join(names.get(p["account_id"], [])), renewal="renewal" if n else "new"))
+    return rows[::-1]
+
+
+@router.get("/payments", response_model=list[SaPaymentRow])
+async def payments(status: str = Query("", pattern="^(|created|paid|failed|cancelled|refunded)$")):
+    return await _payment_rows(status)
+
+
+@router.get("/payments/export")
+async def export_payments():
+    rows = await _payment_rows()
+    df = pd.DataFrame([{"Invoice": r.invoice_no, "Customer": r.account_name, "Email": r.owner_email, "Companies": r.companies, "Plan": r.plan_name,
+                        "Amount": r.base, "GST": r.gst, "Total": r.total, "Status": r.status, "New / renewal": r.renewal,
+                        "Created": r.created_at[:10], "Paid": r.paid_at[:10], "Valid until": r.period_end[:10],
+                        "Razorpay order": r.razorpay_order_id, "Razorpay payment": r.razorpay_payment_id, "Refunded": r.refunded_at[:10]} for r in rows])
+    df = df.map(lambda v: f"'{v}" if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v)
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as xw:
+        df.to_excel(xw, index=False, sheet_name="Payments")
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="subscription-payments-{today_iso()}.xlsx"'})
 
 
 @router.get("/audit", response_model=list[AuditRow])

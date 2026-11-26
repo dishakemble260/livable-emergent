@@ -203,6 +203,8 @@ export interface CompanyOut {
   is_mine: boolean;
   archived: boolean;
   usable: boolean;
+  is_demo: boolean;
+  logo: string;
   created_at: string;
 }
 
@@ -243,6 +245,18 @@ export interface SaOverview {
   users_total: number;
   new_registrations: number;
   new_companies: number;
+  active_trials: number;
+  active_paid: number;
+  expired: number;
+  revenue_total: number;
+  gst_collected: number;
+  collections: number;
+  revenue_by_plan: Record<string, number>;
+  pending_payments: number;
+  failed_payments: number;
+  refunded_payments: number;
+  refunded_amount: number;
+  renewal_rate: number;
   date_from: string;
   date_to: string;
 }
@@ -727,4 +741,131 @@ export interface PurchaseOrder {
 export interface SupplierInfo {
   name: string;
   phone: string;
+}
+
+// models/billing.py
+export interface Plan {
+  id: string;
+  name: string;
+  price: number;
+  days: number;
+}
+
+export interface PlatformConfig {
+  plans: Plan[];
+  gst_pct: number;
+  grace_days: number;
+  trial_days: number;
+  sac: string;
+  seller_name: string;
+  seller_gstin: string;
+  seller_address: string;
+  seller_state: string;
+  support_email: string;
+  support_phone: string;
+}
+
+export interface PublicConfig {
+  plans: Plan[];
+  gst_pct: number;
+  trial_days: number;
+  support_email: string;
+  support_phone: string;
+  payments_enabled: boolean;
+}
+
+export interface BillingDetails {
+  business_name: string;
+  gstin: string;
+  state: string;
+}
+
+export type PaymentStatus = "created" | "paid" | "failed" | "cancelled" | "refunded";
+
+export interface PaymentOut {
+  id: string;
+  account_id: string;
+  plan_id: string;
+  plan_name: string;
+  days: number;
+  base: number;
+  gst_pct: number;
+  gst: number;
+  total: number;
+  status: PaymentStatus;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  method: string;
+  invoice_no: string;
+  failure_reason: string;
+  created_at: string;
+  paid_at: string;
+  refunded_at: string;
+  period_start: string;
+  period_end: string;
+}
+
+export interface BillingOut {
+  kind: string;
+  plan_name: string;
+  started_at: string;
+  expires_at: string | null;
+  active: boolean;
+  status: string;
+  trial_available: boolean;
+  is_platform_owner: boolean;
+  payments_enabled: boolean;
+  details: BillingDetails;
+  payments: PaymentOut[];
+}
+
+export interface CheckoutIn {
+  plan_id: string;
+}
+
+export interface CheckoutOut {
+  payment_id: string;
+  key_id: string;
+  order_id: string;
+  amount_paise: number;
+  currency: string;
+  name: string;
+  description: string;
+  prefill_email: string;
+}
+
+export interface VerifyIn {
+  payment_id: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+export interface ReceiptOut {
+  payment: PaymentOut;
+  seller_name: string;
+  seller_gstin: string;
+  seller_address: string;
+  seller_state: string;
+  support_email: string;
+  support_phone: string;
+  sac: string;
+  buyer_name: string;
+  buyer_email: string;
+  buyer_gstin: string;
+  buyer_state: string;
+  cgst: number;
+  sgst: number;
+  igst: number;
+}
+
+export interface SaPaymentRow extends PaymentOut {
+  account_name: string;
+  owner_email: string;
+  companies: string;
+  renewal: string;
+}
+
+export interface LogoIn {
+  data_url: string;
 }
