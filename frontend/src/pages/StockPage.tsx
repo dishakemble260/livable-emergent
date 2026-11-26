@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Download, FileSpreadsheet, Plus, ScanLine, Search, ShoppingCart } from "lucide-react";
+import { Archive, ArchiveRestore, Download, FileSpreadsheet, Plus, Printer, ScanLine, Search, ShoppingCart } from "lucide-react";
+import { BulkBar } from "@/components/BulkBar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -11,11 +12,11 @@ import { ProductDialog } from "@/components/ProductDialog";
 import { SellDialog } from "@/components/SellDialog";
 import { StockAlerts } from "@/components/StockAlerts";
 import { StockTable } from "@/components/StockTable";
-import { apiDelete, apiDownload } from "@/lib/api";
+import { apiDelete, apiDownload, apiPost } from "@/lib/api";
 import { DIVISION_LABELS, DIVISION_UNIT, DIVISIONS } from "@/lib/divisions";
 import { errorMessage } from "@/lib/format";
 import { invalidateStock, useProducts, useSettings, useSummary } from "@/lib/queries";
-import type { Division, OkResult, StockRow } from "@/lib/types";
+import type { BulkActionResult, Division, OkResult, StockRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export default function StockPage() {
@@ -28,15 +29,33 @@ export default function StockPage() {
   const [selling, setSelling] = useState<{ open: boolean; product: StockRow | null }>({ open: false, product: null });
   const [deleting, setDeleting] = useState<StockRow | null>(null);
 
-  const all = products.data && !products.isError ? products.data : [];
+  const navigate = useNavigate();
+  const [view, setView] = useState<"active" | "archived">("active");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const everything = products.data && !products.isError ? products.data : [];
+  const all = useMemo(() => everything.filter((r) => !r.archived), [everything]);
+  const archivedCount = everything.length - all.length;
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return all.filter(
+    return everything.filter(
       (r) =>
+        (view === "archived" ? r.archived : !r.archived) &&
         (division === "all" || r.division === division) &&
         (!q || `${r.code} ${r.item_code} ${r.name}`.toLowerCase().includes(q)),
     );
-  }, [all, search, division]);
+  }, [everything, search, division, view]);
+  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleAll = () => setSelected((s) => (rows.length > 0 && rows.every((r) => s.has(r.id)) ? new Set([...s].filter((id) => !rows.some((r) => r.id === id))) : new Set([...s, ...rows.map((r) => r.id)])));
+  const ids = [...selected];
+  const bulk = useMutation({
+    mutationFn: (action: "archive" | "restore") => apiPost<BulkActionResult>("/products/bulk-action", { ids, action }),
+    onSuccess: async (r, action) => {
+      toast.success(`${r.changed} item${r.changed === 1 ? "" : "s"} ${action === "archive" ? "archived" : "restored"}`);
+      setSelected(new Set());
+      await invalidateStock();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
 
   const del = useMutation({
     mutationFn: (id: string) => apiDelete<OkResult>(`/products/${id}`),
@@ -56,10 +75,10 @@ export default function StockPage() {
           <h1 className="mt-1 font-heading text-3xl font-semibold tracking-tight md:text-4xl">Stock &amp; profit</h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link to="/scan" className={cn(buttonVariants({ size: "lg" }), "owner-only")} data-testid="action-scan-bill">
+          <Link to="/scan" className={cn(buttonVariants({ size: "lg" }), "need-stock_edit")} data-testid="action-scan-bill">
             <ScanLine className="size-4" /> Scan bill
           </Link>
-          <Link to="/import" className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "owner-only")} data-testid="action-import-excel">
+          <Link to="/import" className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "need-stock_edit")} data-testid="action-import-excel">
             <FileSpreadsheet className="size-4" /> Import Excel
           </Link>
           <Button variant="secondary" size="lg" onClick={() => setSelling({ open: true, product: null })} data-testid="action-quick-sale">
@@ -92,6 +111,13 @@ export default function StockPage() {
             </button>
           ))}
         </div>
+        <div className="flex gap-1 rounded-lg border border-border bg-card p-1" data-testid="stock-view-tabs">
+          {(["active", "archived"] as const).map((v) => (
+            <button key={v} type="button" onClick={() => { setView(v); setSelected(new Set()); }} className={cn("rounded-md px-3 py-1.5 text-sm capitalize transition-colors duration-150", view === v ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground")} data-testid={`stock-view-${v}`}>
+              {v}{v === "archived" && <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{archivedCount}</span>}
+            </button>
+          ))}
+        </div>
         <div className="relative max-w-sm flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -106,7 +132,7 @@ export default function StockPage() {
           <Button variant="outline" className="owner-only" onClick={() => apiDownload("/products/export", "stock.xlsx").catch((e) => toast.error(errorMessage(e)))} data-testid="stock-export-button">
             <Download className="size-4" /> Export Excel
           </Button>
-          <Button variant="outline" className="owner-only" onClick={() => setEditing({ open: true, product: null })} data-testid="stock-add-product-button">
+          <Button variant="outline" className="need-stock_edit" onClick={() => setEditing({ open: true, product: null })} data-testid="stock-add-product-button">
             <Plus className="size-4" /> Add product
           </Button>
         </div>
@@ -120,7 +146,28 @@ export default function StockPage() {
         onEdit={(p) => setEditing({ open: true, product: p })}
         onSell={(p) => setSelling({ open: true, product: p })}
         onDelete={setDeleting}
+        selected={selected}
+        onToggle={toggle}
+        onToggleAll={toggleAll}
       />
+
+      <BulkBar count={selected.size} onClear={() => setSelected(new Set())} testid="stock-bulk-bar">
+        <Button size="sm" variant="secondary" className="owner-only" onClick={() => apiDownload(`/products/export?ids=${ids.join(",")}`, "stock-selected.xlsx").catch((e) => toast.error(errorMessage(e)))} data-testid="stock-bulk-export">
+          <Download className="size-4" /> Export
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => navigate("/stock/print", { state: { ids } })} data-testid="stock-bulk-print">
+          <Printer className="size-4" /> Print
+        </Button>
+        {view === "active" ? (
+          <Button size="sm" variant="secondary" className="need-stock_edit" disabled={bulk.isPending} onClick={() => bulk.mutate("archive")} data-testid="stock-bulk-archive">
+            <Archive className="size-4" /> Archive
+          </Button>
+        ) : (
+          <Button size="sm" variant="secondary" className="need-stock_edit" disabled={bulk.isPending} onClick={() => bulk.mutate("restore")} data-testid="stock-bulk-restore">
+            <ArchiveRestore className="size-4" /> Restore
+          </Button>
+        )}
+      </BulkBar>
 
       <ProductDialog
         open={editing.open}

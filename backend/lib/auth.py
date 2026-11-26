@@ -20,10 +20,36 @@ from pydantic import BaseModel
 
 from clerk_auth import require_user
 from lib.db import db
-from lib.tenant import set_company
+from lib.tenant import set_actor, set_company
 
-COMPANY_ROLES = ["admin", "staff"]
-RANK = {"admin": 2, "staff": 1}
+COMPANY_ROLES = ["admin", "accountant", "staff"]
+RANK = {"admin": 3, "accountant": 2, "staff": 1}
+
+# Permissions a company admin can switch on/off per person (admin always has all of them).
+PERMS: dict[str, str] = {
+    "view_costs": "See cost prices, margins and profit",
+    "stock_edit": "Add, edit, archive and import stock items",
+    "sales_delete": "Cancel bills, delete sales and archive bills",
+    "manufacturing": "Manufacturing batches",
+    "expenses": "Record and delete expenses",
+    "reports": "P&L, GST reports and AI insights",
+    "purchases": "Purchase orders and suppliers",
+    "settings": "Change shop settings",
+    "history": "See the change history (who changed what)",
+}
+ROLE_PERMS: dict[str, list[str]] = {
+    "admin": list(PERMS),
+    "accountant": ["view_costs", "expenses", "reports", "purchases", "history"],
+    "staff": [],
+}
+
+
+def effective_perms(role: str, custom: list[str] | None = None) -> list[str]:
+    if role == "admin":
+        return list(PERMS)
+    if custom is not None:
+        return [p for p in PERMS if p in custom]
+    return list(ROLE_PERMS.get(role, []))
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
 
 
@@ -160,8 +186,13 @@ async def current_member(request: Request, user: dict = Depends(current_user)) -
         raise HTTPException(status_code=402, detail="An active subscription is needed to use this company")
     if company.get("is_demo") and request.method not in ("GET", "HEAD", "OPTIONS"):
         raise HTTPException(status_code=403, detail="The demo is read-only — start your free trial to make changes")
+    custom = None
+    if role != "admin":
+        m = await db.memberships.find_one({"company_id": cid, "user_id": user["user_id"]}, {"_id": 0}) or {}
+        custom = m.get("perms")
     set_company(cid)
-    return {**user, "role": role, "company_id": cid, "account_id": account["id"]}
+    set_actor({"user_id": user["user_id"], "email": user.get("email", ""), "name": user.get("name", "")})
+    return {**user, "role": role, "company_id": cid, "account_id": account["id"], "perms": effective_perms(role, custom)}
 
 
 def require_role(*roles: str):
@@ -172,8 +203,16 @@ def require_role(*roles: str):
     return check
 
 
-require_auth = require_role("admin", "staff")  # any member of the selected company
+require_auth = require_role(*COMPANY_ROLES)  # any member of the selected company
 require_owner = require_role("admin")  # company admin
+
+
+def require_perm(perm: str):
+    async def check(member: dict = Depends(current_member)) -> dict:
+        if perm not in member.get("perms", []):
+            raise HTTPException(status_code=403, detail="You don't have permission for this — ask the company admin")
+        return member
+    return check
 
 # Field-level: what staff never see (cost prices, margins, profit).
 _STAFF_HIDDEN = {
@@ -184,7 +223,7 @@ _STAFF_HIDDEN = {
 
 def for_member(obj: BaseModel, member: dict):
     """Company admin gets the full record; everyone else gets cost / profit fields blanked."""
-    if member["role"] == "admin":
+    if "view_costs" in member.get("perms", []):
         return obj
     return obj.model_copy(update={k: v for k, v in _STAFF_HIDDEN.items() if k in type(obj).model_fields})
 

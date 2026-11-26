@@ -2,30 +2,33 @@ import { useEffect, useRef } from "react";
 import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { UserButton, useAuth } from "@clerk/react";
 import { CompanySwitcher } from "@/components/CompanySwitcher";
-import { BarChart3, Boxes, Brain, CalendarCheck, Factory, FileSpreadsheet, FileText, Landmark, Receipt, ScanLine, Scissors, Settings2, ShieldAlert, ShoppingCart, Users, Wallet } from "lucide-react";
+import { BarChart3, Boxes, Brain, CalendarCheck, Factory, FileSpreadsheet, FileText, History, Landmark, Receipt, ScanLine, Scissors, Settings2, ShieldAlert, ShoppingCart, Users, Wallet } from "lucide-react";
 import { setTokenGetter } from "@/lib/api";
 import { useBilling, useCurrentCompany, useMe } from "@/lib/queries";
 import { timeLeft } from "@/lib/razorpay";
 import { queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 
-const NAV = [
-  { to: "/", label: "Stock", icon: Boxes, testid: "nav-stock", owner: false },
-  { to: "/scan", label: "Scan Bill", icon: ScanLine, testid: "nav-scan", owner: true },
-  { to: "/import", label: "Import Excel", icon: FileSpreadsheet, testid: "nav-import", owner: true },
-  { to: "/purchase-orders", label: "Purchase", icon: ShoppingCart, testid: "nav-purchase-orders", owner: true },
-  { to: "/sales", label: "Sales", icon: Receipt, testid: "nav-sales", owner: false },
-  { to: "/orders", label: "Bills", icon: FileText, testid: "nav-orders", owner: false },
-  { to: "/daily", label: "Day Close", icon: CalendarCheck, testid: "nav-daily", owner: false },
-  { to: "/customers", label: "Customers", icon: Users, testid: "nav-customers", owner: false },
-  { to: "/services", label: "Services", icon: Scissors, testid: "nav-services", owner: false },
-  { to: "/manufacturing", label: "Manufacturing", icon: Factory, testid: "nav-manufacturing", owner: true },
-  { to: "/expenses", label: "Expenses", icon: Wallet, testid: "nav-expenses", owner: true },
-  { to: "/reports", label: "P&L", icon: BarChart3, testid: "nav-reports", owner: true },
-  { to: "/gst", label: "GST", icon: Landmark, testid: "nav-gst", owner: true },
-  { to: "/insights", label: "AI Insights", icon: Brain, testid: "nav-insights", owner: true },
-  { to: "/settings", label: "Settings", icon: Settings2, testid: "nav-settings", owner: true },
+const NAV: { to: string; label: string; icon: typeof Boxes; testid: string; perm?: string }[] = [
+  { to: "/", label: "Stock", icon: Boxes, testid: "nav-stock" },
+  { to: "/scan", label: "Scan Bill", icon: ScanLine, testid: "nav-scan", perm: "stock_edit" },
+  { to: "/import", label: "Import Excel", icon: FileSpreadsheet, testid: "nav-import", perm: "stock_edit" },
+  { to: "/purchase-orders", label: "Purchase", icon: ShoppingCart, testid: "nav-purchase-orders", perm: "purchases" },
+  { to: "/sales", label: "Sales", icon: Receipt, testid: "nav-sales" },
+  { to: "/orders", label: "Bills", icon: FileText, testid: "nav-orders" },
+  { to: "/daily", label: "Day Close", icon: CalendarCheck, testid: "nav-daily" },
+  { to: "/customers", label: "Customers", icon: Users, testid: "nav-customers" },
+  { to: "/services", label: "Services", icon: Scissors, testid: "nav-services" },
+  { to: "/manufacturing", label: "Manufacturing", icon: Factory, testid: "nav-manufacturing", perm: "manufacturing" },
+  { to: "/expenses", label: "Expenses", icon: Wallet, testid: "nav-expenses", perm: "expenses" },
+  { to: "/reports", label: "P&L", icon: BarChart3, testid: "nav-reports", perm: "reports" },
+  { to: "/gst", label: "GST", icon: Landmark, testid: "nav-gst", perm: "reports" },
+  { to: "/insights", label: "AI Insights", icon: Brain, testid: "nav-insights", perm: "reports" },
+  { to: "/history", label: "History", icon: History, testid: "nav-history", perm: "history" },
+  { to: "/settings", label: "Settings", icon: Settings2, testid: "nav-settings", perm: "settings" },
 ];
+
+export const PENDING_INVITE_KEY = "b2s.invite";
 
 export default function AppShell() {
   const { isLoaded, isSignedIn, getToken, userId } = useAuth();
@@ -53,13 +56,15 @@ function SignedInShell({ userId }: { userId: string }) {
 
   if (me.isError || isError) return <Gate icon={ShieldAlert} title="Couldn't load your account" text="Refresh the page to try again." testid="me-error" />;
   if (!me.data || isLoading) return <div className="min-h-screen bg-background" data-testid="me-loading" />;
+  const pendingInvite = localStorage.getItem(PENDING_INVITE_KEY);
+  if (pendingInvite) return <Navigate to={`/invite/${pendingInvite}`} replace />;
   if (!companyFree && !company) return <Navigate to="/companies" replace />;
 
   const role = company?.role;
-  const isOwner = role === "admin";
+  const perms = company?.perms ?? [];
   const showNav = !!company && !companyFree;
   return (
-    <div className="min-h-screen bg-background" data-role={role === "admin" ? "admin" : "staff"}>
+    <div className="min-h-screen bg-background" data-role={role ?? "none"} data-perms={perms.join(" ")}>
       <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-xl print:hidden">
         <div className="mx-auto flex max-w-[1600px] items-center gap-4 px-4 py-3 md:px-8">
           <NavLink to="/" className="flex items-center gap-2.5" data-testid="brand-link">
@@ -68,7 +73,7 @@ function SignedInShell({ userId }: { userId: string }) {
           </NavLink>
           <CompanySwitcher current={company} companies={companies ?? []} isSuper={me.data.platform_role === "superadmin"} />
           <nav className="-mx-1 flex flex-1 items-center gap-1 overflow-x-auto px-1" data-testid="main-nav">
-            {(showNav ? NAV : []).filter((n) => isOwner || !n.owner).map(({ to, label, icon: Icon, testid }) => (
+            {(showNav ? NAV : []).filter((n) => !n.perm || perms.includes(n.perm)).map(({ to, label, icon: Icon, testid }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -106,16 +111,16 @@ function SignedInShell({ userId }: { userId: string }) {
   );
 }
 
-/** Wraps owner-only routes: staff who open the URL directly see a notice instead of the page. */
-export function OwnerOnly() {
+/** Wraps routes that need a permission: people without it who open the URL see a notice instead. */
+export function RequirePerm({ perm }: { perm: string }) {
   const { company } = useCurrentCompany();
   if (!company) return null;
-  if (company.role !== "admin")
+  if (!company.perms.includes(perm))
     return (
       <div className="rounded-xl border border-border bg-card p-8 text-center" data-testid="owner-only-notice">
         <ShieldAlert className="mx-auto size-8 text-amber-300" />
-        <h1 className="mt-3 font-heading text-2xl font-semibold">Owner only</h1>
-        <p className="mt-1 text-sm text-muted-foreground">This page shows costs, profit or shop settings. Ask the owner if you need it.</p>
+        <h1 className="mt-3 font-heading text-2xl font-semibold">Not available for your role</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Ask the company admin to give you access to this page.</p>
       </div>
     );
   return <Outlet />;

@@ -8,14 +8,14 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from lib.auth import require_owner
+from lib.auth import require_perm
 from lib.dates import today_iso
 from lib.db import db
 from lib.store import get_settings
 from models.closing import GstHsnRow, GstInvoiceRow, GstMonth, GstTotals, GstYear
 from models.ops import Order
 
-router = APIRouter(tags=["gst"], dependencies=[Depends(require_owner)])
+router = APIRouter(tags=["gst"], dependencies=[Depends(require_perm("reports"))])
 r2 = lambda v: round(v + 0.0, 2)  # noqa: E731
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 

@@ -4,8 +4,8 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from lib.auth import (DEMO_COMPANY_ID, audit, company_access, current_member, current_user, entitlement_active, get_or_create_account, now_iso,
-                      require_owner)
+from lib.auth import (DEMO_COMPANY_ID, PERMS, audit, company_access, current_member, current_user, effective_perms, entitlement_active,
+                      get_or_create_account, now_iso, require_owner)
 from lib.db import db
 from lib.tenant import company_scope
 from models.auth import LogoIn, AccountOut, CompanyCreate, CompanyOut, CompanyUpdate, Entitlement, Me, MemberAdd, MemberOut, MemberRole
@@ -36,19 +36,21 @@ async def my_companies(user: dict = Depends(current_user)):
     uid = user["user_id"]
     accounts = {a["id"]: a async for a in db.accounts.find({}, {"_id": 0})}  # small table; filtered below
     mine = {aid for aid, a in accounts.items() if a.get("owner_user_id") == uid}
-    roles = {m["company_id"]: m["role"] async for m in db.memberships.find({"user_id": uid}, {"_id": 0})}
+    mems = {m["company_id"]: m async for m in db.memberships.find({"user_id": uid}, {"_id": 0})}
+    roles = {cid: m["role"] for cid, m in mems.items()}
     out: list[CompanyOut] = []
     async for c in db.companies.find({"$or": [{"account_id": {"$in": list(mine)}}, {"id": {"$in": list(roles)}}]}, {"_id": 0}).sort("created_at", 1):
         acc = accounts.get(c["account_id"], {})
         is_mine = c["account_id"] in mine
         if c.get("archived") and not is_mine:
             continue
-        out.append(CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role="admin" if is_mine else roles[c["id"]],
-                              is_mine=is_mine, archived=bool(c.get("archived")), created_at=c.get("created_at", ""), logo=c.get("logo", ""),
+        role = "admin" if is_mine else roles[c["id"]]
+        out.append(CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role=role,
+                              perms=effective_perms(role, None if is_mine else mems[c["id"]].get("perms")), is_mine=is_mine, archived=bool(c.get("archived")), created_at=c.get("created_at", ""), logo=c.get("logo", ""),
                               usable=not c.get("archived") and entitlement_active(acc)))
     demo = await db.companies.find_one({"id": DEMO_COMPANY_ID}, {"_id": 0})
     if demo:
-        out.append(CompanyOut(id=demo["id"], name=demo["name"], account_id=demo["account_id"], role="admin", is_mine=False, is_demo=True,
+        out.append(CompanyOut(id=demo["id"], name=demo["name"], account_id=demo["account_id"], role="admin", perms=list(PERMS), is_mine=False, is_demo=True,
                               usable=True, created_at=demo.get("created_at", "")))
     return out
 
@@ -63,7 +65,8 @@ async def create_company(body: CompanyCreate, user: dict = Depends(current_user)
     with company_scope(c["id"]):
         await db.settings.update_one({"id": "global"}, {"$set": {"id": "global", "shop_name": c["name"]}}, upsert=True)
     await audit(user, "company.create", "company", c["id"], c["name"], acc["id"])
-    return CompanyOut(id=c["id"], name=c["name"], account_id=acc["id"], role="admin", is_mine=True, usable=True, created_at=c["created_at"])
+    return CompanyOut(id=c["id"], name=c["name"], account_id=acc["id"], role="admin", perms=list(PERMS), is_mine=True, usable=True,
+                      created_at=c["created_at"])
 
 
 @router.patch("/companies/{company_id}", response_model=CompanyOut)
@@ -83,7 +86,8 @@ async def update_company(company_id: str, body: CompanyUpdate, user: dict = Depe
         await audit(user, "company.archive" if body.archived else ("company.restore" if body.archived is False else "company.rename"),
                     "company", company_id, patch.get("name", company["name"]), account["id"])
     c = {**company, **patch}
-    return CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role=role, is_mine=is_mine, archived=bool(c.get("archived")),
+    return CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role=role, perms=effective_perms(role) if role == "admin" else [],
+                      is_mine=is_mine, archived=bool(c.get("archived")),
                       usable=not c.get("archived") and entitlement_active(account), created_at=c.get("created_at", ""))
 
 
@@ -94,11 +98,18 @@ async def _members(company_id: str) -> list[MemberOut]:
     out: list[MemberOut] = []
     owner = await db.users.find_one({"user_id": acc.get("owner_user_id")}, {"_id": 0}) if acc.get("owner_user_id") else None
     if owner:
-        out.append(MemberOut(user_id=owner["user_id"], email=owner.get("email", ""), name=owner.get("name", ""), role="admin", is_account_owner=True))
+        out.append(MemberOut(user_id=owner["user_id"], email=owner.get("email", ""), name=owner.get("name", ""), role="admin", is_account_owner=True,
+                             perms=list(PERMS)))
     async for m in db.memberships.find({"company_id": company_id}, {"_id": 0}).sort("created_at", 1):
         u = await db.users.find_one({"user_id": m["user_id"]}, {"_id": 0}) or {}
-        out.append(MemberOut(user_id=m["user_id"], email=u.get("email", ""), name=u.get("name", ""), role=m["role"]))
+        out.append(_member_out(m, u))
     return out
+
+
+def _member_out(m: dict, u: dict) -> MemberOut:
+    custom = m.get("perms") if m["role"] != "admin" else None
+    return MemberOut(user_id=m["user_id"], email=u.get("email", ""), name=u.get("name", ""), role=m["role"],
+                     perms=effective_perms(m["role"], custom), custom_perms=custom is not None)
 
 
 @router.get("/company/members", response_model=list[MemberOut])
@@ -120,17 +131,21 @@ async def add_member(body: MemberAdd, member: dict = Depends(require_owner)):
                                                                                   "added_by": member["user_id"], "created_at": now_iso()}},
                                     upsert=True)
     await audit(member, "member.add", "user", u["user_id"], f"{u.get('email', '')} as {body.role}", member["account_id"])
-    return MemberOut(user_id=u["user_id"], email=u.get("email", ""), name=u.get("name", ""), role=body.role)
+    m = await db.memberships.find_one({"company_id": member["company_id"], "user_id": u["user_id"]}, {"_id": 0})
+    return _member_out(m, u)
 
 
 @router.patch("/company/members/{user_id}", response_model=MemberOut)
 async def set_member_role(user_id: str, body: MemberRole, member: dict = Depends(require_owner)):
-    res = await db.memberships.update_one({"company_id": member["company_id"], "user_id": user_id}, {"$set": {"role": body.role}})
+    perms = None if body.perms is None or body.role == "admin" else [p for p in PERMS if p in body.perms]
+    res = await db.memberships.update_one({"company_id": member["company_id"], "user_id": user_id}, {"$set": {"role": body.role, "perms": perms}})
     if not res.matched_count:
         raise HTTPException(status_code=404, detail="Not a member of this company")
     u = await db.users.find_one({"user_id": user_id}, {"_id": 0}) or {}
-    await audit(member, "member.role", "user", user_id, f"{u.get('email', '')} → {body.role}", member["account_id"])
-    return MemberOut(user_id=user_id, email=u.get("email", ""), name=u.get("name", ""), role=body.role)
+    detail = f"{u.get('email', '')} → {body.role}" + (f" (custom: {', '.join(perms) or 'none'})" if perms is not None else "")
+    await audit(member, "member.role", "user", user_id, detail, member["account_id"])
+    m = await db.memberships.find_one({"company_id": member["company_id"], "user_id": user_id}, {"_id": 0})
+    return _member_out(m, u)
 
 
 @router.delete("/company/members/{user_id}", response_model=OkResult)
@@ -159,7 +174,7 @@ async def remove_logo(member: dict = Depends(require_owner)):
 
 async def _company_out(member: dict) -> CompanyOut:
     c = await db.companies.find_one({"id": member["company_id"]}, {"_id": 0})
-    return CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role=member["role"], is_mine=True, usable=True,
+    return CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role=member["role"], perms=member["perms"], is_mine=True, usable=True,
                       logo=c.get("logo", ""), created_at=c.get("created_at", ""))
 
 

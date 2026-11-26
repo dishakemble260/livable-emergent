@@ -81,3 +81,21 @@ PRD-0006…0013 are the user's own items (tiles); never touch them.
 - **Super Admin**: overview adds active trials/paid/expired, revenue (before GST), GST, collections, revenue by plan, pending/failed/refunds, renewal rate (platform owner & demo excluded); Payments tab (filter + Excel export); account sheet: Assign plan (no payment, not revenue) and Extend days.
 - **Landing** /welcome (signed-out "/" redirects here): hero, features, demo CTA, pricing from config, FAQ, support contact. **Demo company** co-demo (account acc-demo, is_demo): seeded once at startup (lib/demo.py), every signed-in user can open it, all non-GET requests → 403; listed on /companies as "Explore demo", hidden from Super Admin customers.
 - Frontend: /billing (status, plans, pay, details, history), /billing/receipt/:id (printable), header trial chip; lib/razorpay.ts.
+
+## Stage 3 — Roles, permissions, WhatsApp invites, record history
+- Company roles: admin | accountant | staff. Permissions (lib/auth.PERMS): view_costs, stock_edit, sales_delete, manufacturing,
+  expenses, reports, purchases, settings, history. Admin = all. Accountant default = view_costs, expenses, reports, purchases, history.
+  Staff default = none (billing/sales/services/customers/day close only). Admin can pick custom perms per member
+  (memberships.perms list; null = role defaults). Backend enforces via `require_perm(...)`; CompanyOut.perms drives UI
+  (AppShell `data-perms` + CSS classes `.owner-only` (view_costs), `.need-stock_edit`, `.need-sales_delete`; routes via `<RequirePerm>`).
+- Invites: Settings → Team → "Invite on WhatsApp" (name, mobile, role) → db.invites {token, 7-day expiry, single use}.
+  Link `/invite/:token` (public view; sign in/up, then "Join company"; pending token kept in localStorage `b2s.invite`).
+  APIs: POST/GET /api/company/invites, DELETE /api/company/invites/{token}, GET /api/invites/{token}, POST /api/invites/{token}/accept.
+- Record history: every write to a tenant collection (lib/tenant.ScopedCollection) logs to db.record_history
+  {actor, collection, action, record_id, label, changes[{field, old, new}]}. GET /api/history (perm history) → /history page.
+
+## Stage 4 — Bulk actions
+- Stock and Bills pages: row checkboxes + select-all (visible/filtered rows), floating bulk bar: Export (Excel of selected),
+  Print (/stock/print, /orders/print — ids passed via router state), Archive / Restore (soft flag `archived`; stock & ledgers untouched).
+  APIs: POST /api/products/bulk-action, POST /api/orders/bulk-action {ids, action: archive|restore}; GET /api/products/export?ids=,
+  GET /api/orders/export?ids=. Archived items are hidden from the active list and from low-stock alerts.

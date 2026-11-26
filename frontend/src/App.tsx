@@ -1,6 +1,10 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
-import AppShell, { OwnerOnly } from "@/components/AppShell";
+import AppShell, { RequirePerm } from "@/components/AppShell";
+import History from "@/pages/History";
+import Invite from "@/pages/Invite";
+import PrintBills from "@/pages/PrintBills";
+import PrintStock from "@/pages/PrintStock";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import Billing from "@/pages/Billing";
 import Companies from "@/pages/Companies";
@@ -36,6 +40,7 @@ export default function App() {
         <Route path="/sign-up/*" element={<Login mode="sign-up" />} />
         <Route path="/login" element={<Navigate to="/sign-in" replace />} />
         <Route path="/welcome" element={<Landing />} />
+        <Route path="/invite/:token" element={<><Invite /><Toaster richColors /></>} />
         <Route element={<><AppShell /><Toaster richColors /></>}>
           <Route path="/companies" element={<Companies />} />
           <Route path="/superadmin" element={<SuperAdmin />} />
@@ -47,22 +52,27 @@ export default function App() {
           <Route path="/services" element={<Services />} />
           <Route path="/orders" element={<Orders />} />
           <Route path="/orders/new" element={<OrderForm />} />
+          <Route path="/orders/print" element={<PrintBills />} />
           <Route path="/orders/:id" element={<OrderBill />} />
+          <Route path="/stock/print" element={<PrintStock />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/daily" element={<DailyClosing />} />
           <Route path="/wallpaper-calc" element={<WallpaperCalc />} />
-          {/* owner only */}
-          <Route element={<OwnerOnly />}>
+          {/* permission-gated */}
+          <Route element={<RequirePerm perm="stock_edit" />}>
             <Route path="/scan" element={<ScanBill />} />
             <Route path="/import" element={<ImportExcel />} />
-            <Route path="/purchase-orders" element={<PurchaseOrders />} />
-            <Route path="/manufacturing" element={<Manufacturing />} />
-            <Route path="/expenses" element={<Expenses />} />
+          </Route>
+          <Route element={<RequirePerm perm="purchases" />}><Route path="/purchase-orders" element={<PurchaseOrders />} /></Route>
+          <Route element={<RequirePerm perm="manufacturing" />}><Route path="/manufacturing" element={<Manufacturing />} /></Route>
+          <Route element={<RequirePerm perm="expenses" />}><Route path="/expenses" element={<Expenses />} /></Route>
+          <Route element={<RequirePerm perm="reports" />}>
             <Route path="/reports" element={<Reports />} />
             <Route path="/gst" element={<GstReport />} />
             <Route path="/insights" element={<Insights />} />
-            <Route path="/settings" element={<SettingsPage />} />
           </Route>
+          <Route element={<RequirePerm perm="history" />}><Route path="/history" element={<History />} /></Route>
+          <Route element={<RequirePerm perm="settings" />}><Route path="/settings" element={<SettingsPage />} /></Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

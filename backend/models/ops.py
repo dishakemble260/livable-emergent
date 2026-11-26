@@ -299,6 +299,7 @@ class Order(BaseModel):
     tax_total: float = 0
     payments: list[Payment] = []
     paid_total: float = 0
+    archived: bool = False
     created_at: str = Field(default_factory=_now)
 
 

@@ -13,10 +13,10 @@ import pandas as pd
 from emergentintegrations.llm.chat import ImageContent, LlmChat, StreamDone, TextDelta, UserMessage
 from fastapi import APIRouter, Depends, HTTPException
 
-from lib.auth import require_owner
+from lib.auth import require_perm
 from models.bill import BillExtractRequest, BillExtractResult, ExcelParseRequest, ExcelParseResult
 
-router = APIRouter(tags=["bills"], dependencies=[Depends(require_owner)])
+router = APIRouter(tags=["bills"], dependencies=[Depends(require_perm("stock_edit"))])
 logger = logging.getLogger(__name__)
 
 MODELS = {

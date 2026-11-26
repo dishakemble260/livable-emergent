@@ -66,7 +66,7 @@ def build_row(doc: dict, s: Settings, agg: dict[str, dict]) -> StockRow:
         cost_of_sold=round(cost_of_sold, 2),
         profit=round(sold_value - cost_of_sold, 2),
         discount_given=round(a.get("discount_given", 0), 2),
-        low_stock=p.min_stock is not None and closing <= p.min_stock + 1e-9,
+        low_stock=not p.archived and p.min_stock is not None and closing <= p.min_stock + 1e-9,
     )
 
 

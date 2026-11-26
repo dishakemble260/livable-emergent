@@ -67,6 +67,7 @@ export type ProductUpdate = Partial<ProductInput>;
 
 export interface StockRow extends ProductInput {
   id: string;
+  archived: boolean;
   created_at: string;
   mrp: number;
   formula_label: string;
@@ -167,7 +168,7 @@ export interface ExcelParseResult {
 }
 
 // models/auth.py
-export type CompanyRole = "admin" | "staff";
+export type CompanyRole = "admin" | "accountant" | "staff";
 
 export interface Me {
   user_id: string;
@@ -200,6 +201,7 @@ export interface CompanyOut {
   name: string;
   account_id: string;
   role: CompanyRole;
+  perms: string[];
   is_mine: boolean;
   archived: boolean;
   usable: boolean;
@@ -223,6 +225,8 @@ export interface MemberOut {
   name: string;
   role: CompanyRole;
   is_account_owner: boolean;
+  perms: string[];
+  custom_perms: boolean;
 }
 
 export interface MemberAdd {
@@ -232,6 +236,80 @@ export interface MemberAdd {
 
 export interface MemberRole {
   role: CompanyRole;
+  perms?: string[] | null;
+}
+
+// ---- Stage 3/4: invites, permissions, history, bulk actions (models/team.py)
+export interface PermInfo {
+  key: string;
+  label: string;
+}
+
+export interface PermCatalog {
+  perms: PermInfo[];
+  roles: Record<string, string[]>;
+}
+
+export interface InviteCreate {
+  name: string;
+  phone: string;
+  role: CompanyRole;
+}
+
+export interface InviteOut {
+  token: string;
+  company_id: string;
+  company_name: string;
+  name: string;
+  phone: string;
+  role: CompanyRole;
+  status: "pending" | "used" | "expired" | "revoked";
+  created_by_name: string;
+  created_at: string;
+  expires_at: string;
+  used_by_email: string;
+}
+
+export interface InvitePublic {
+  company_name: string;
+  name: string;
+  role: CompanyRole;
+  invited_by: string;
+  status: "pending" | "used" | "expired" | "revoked";
+}
+
+export interface InviteAccepted {
+  company_id: string;
+  company_name: string;
+  role: CompanyRole;
+}
+
+export interface HistoryChange {
+  field: string;
+  old: string;
+  new: string;
+}
+
+export interface HistoryRow {
+  id: string;
+  at: string;
+  actor_name: string;
+  actor_email: string;
+  collection: string;
+  action: "create" | "update" | "delete" | "update_many" | "delete_many";
+  record_id: string;
+  label: string;
+  changes: HistoryChange[];
+  count: number;
+}
+
+export interface BulkAction {
+  ids: string[];
+  action: "archive" | "restore";
+}
+
+export interface BulkActionResult {
+  changed: number;
 }
 
 export interface SaOverview {
@@ -587,6 +665,7 @@ export interface Order {
   tax_total: number;
   payments: Payment[];
   paid_total: number;
+  archived: boolean;
   created_at: string;
 }
 

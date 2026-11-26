@@ -12,7 +12,7 @@ import { LogoCard } from "@/components/LogoCard";
 import { apiPut } from "@/lib/api";
 import { errorMessage, money } from "@/lib/format";
 import { computeMrp } from "@/lib/pricing";
-import { invalidateStock, keys, useSettings } from "@/lib/queries";
+import { invalidateStock, keys, useCurrentCompany, useSettings } from "@/lib/queries";
 import { queryClient } from "@/lib/queryClient";
 import type { FormulaMode, Settings } from "@/lib/types";
 
@@ -23,6 +23,7 @@ const FORMULA_LABELS: Record<FormulaMode, string> = {
 
 export default function SettingsPage() {
   const { data, isLoading } = useSettings();
+  const { company } = useCurrentCompany();
   return (
     <div className="space-y-6">
       <div>
@@ -37,7 +38,7 @@ export default function SettingsPage() {
             {!isLoading && <p className="p-6 text-sm text-muted-foreground">Settings could not be loaded right now.</p>}
           </div>
         )}
-        <div className="space-y-6"><LogoCard /><TeamCard /></div>
+        {company?.role === "admin" && <div className="space-y-6"><LogoCard /><TeamCard /></div>}
       </div>
     </div>
   );

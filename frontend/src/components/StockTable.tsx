@@ -1,6 +1,7 @@
 import { Pencil, ShoppingCart, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Table,
   TableBody,
@@ -23,11 +24,15 @@ interface Props {
   onEdit: (row: StockRow) => void;
   onSell: (row: StockRow) => void;
   onDelete: (row: StockRow) => void;
+  selected: Set<string>;
+  onToggle: (id: string) => void;
+  onToggleAll: () => void;
 }
 
 const num = "text-right font-mono tabular-nums";
 
-export function StockTable({ rows, currency, loading, failed, onEdit, onSell, onDelete }: Props) {
+export function StockTable({ rows, currency, loading, failed, onEdit, onSell, onDelete, selected, onToggle, onToggleAll }: Props) {
+  const allOn = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const m = (n: number) => money(n, currency);
   const total = (f: (r: StockRow) => number) => rows.reduce((a, r) => a + f(r), 0);
 
@@ -36,6 +41,9 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
       <Table data-testid="stock-table">
         <TableHeader>
           <TableRow className="bg-muted/60 hover:bg-muted/60">
+            <TableHead className="w-8 print:hidden">
+              <Checkbox checked={allOn} indeterminate={!allOn && rows.some((r) => selected.has(r.id))} onCheckedChange={onToggleAll} aria-label="Select all" data-testid="stock-select-all" />
+            </TableHead>
             <TableHead className="w-[110px]">Code</TableHead>
             <TableHead className="min-w-[200px]">Product</TableHead>
             <TableHead className="text-right">Stock in</TableHead>
@@ -55,13 +63,16 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
         <TableBody>
           {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={14} className="py-14 text-center text-muted-foreground" data-testid="stock-empty">
+              <TableCell colSpan={15} className="py-14 text-center text-muted-foreground" data-testid="stock-empty">
                 {loading ? "Loading stock…" : failed ? "Stock could not be loaded right now." : "No products yet — scan a bill or import an Excel list to get started."}
               </TableCell>
             </TableRow>
           )}
           {rows.map((r) => (
-            <TableRow key={r.id} className="even:bg-muted/30" data-testid={`stock-row-${r.code}`}>
+            <TableRow key={r.id} className={cn("even:bg-muted/30", selected.has(r.id) && "bg-primary/10 even:bg-primary/10", r.archived && "opacity-60")} data-testid={`stock-row-${r.code}`}>
+              <TableCell className="print:hidden">
+                <Checkbox checked={selected.has(r.id)} onCheckedChange={() => onToggle(r.id)} aria-label={`Select ${r.code}`} data-testid={`stock-select-${r.code}`} />
+              </TableCell>
               <TableCell className="font-mono text-xs text-sky-300" data-testid={`stock-code-${r.code}`}>
                 {r.code}
               </TableCell>
@@ -121,10 +132,10 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
                   <Button size="icon-sm" variant="ghost" onClick={() => onSell(r)} disabled={r.closing_qty <= 0} title="Record sale" data-testid={`stock-sell-${r.code}`}>
                     <ShoppingCart className="size-4 text-emerald-400" />
                   </Button>
-                  <Button size="icon-sm" variant="ghost" className="owner-only" onClick={() => onEdit(r)} title="Edit" data-testid={`stock-edit-${r.code}`}>
+                  <Button size="icon-sm" variant="ghost" className="need-stock_edit" onClick={() => onEdit(r)} title="Edit" data-testid={`stock-edit-${r.code}`}>
                     <Pencil className="size-4" />
                   </Button>
-                  <Button size="icon-sm" variant="ghost" className="owner-only" onClick={() => onDelete(r)} title="Delete" data-testid={`stock-delete-${r.code}`}>
+                  <Button size="icon-sm" variant="ghost" className="need-stock_edit" onClick={() => onDelete(r)} title="Delete" data-testid={`stock-delete-${r.code}`}>
                     <Trash2 className="size-4 text-red-400" />
                   </Button>
                 </div>
@@ -135,6 +146,7 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
         {rows.length > 0 && (
           <TableFooter>
             <TableRow className="bg-muted/60 font-medium" data-testid="stock-totals-row">
+              <TableCell className="print:hidden" />
               <TableCell colSpan={2}>Totals · {rows.length} products</TableCell>
               <TableCell className={num}>{qty(total((r) => r.in_qty))}</TableCell>
               <TableCell className="owner-only" colSpan={2} />

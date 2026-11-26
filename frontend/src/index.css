@@ -191,10 +191,15 @@ input[type="number"].no-spin {
   [data-sonner-toaster] { display: none !important; }
 }
 
-/* Staff never see cost / profit UI (the server also blanks those fields for them). */
-[data-role="staff"] .owner-only {
+/* Permission-driven UI (the server enforces the same rules and blanks cost fields). */
+[data-perms]:not([data-perms~="view_costs"]) .owner-only,
+[data-perms]:not([data-perms~="stock_edit"]) .need-stock_edit,
+[data-perms]:not([data-perms~="sales_delete"]) .need-sales_delete {
   display: none !important;
 }
-[data-role="staff"] .owner-pointer {
+[data-perms]:not([data-perms~="stock_edit"]) .owner-pointer {
   pointer-events: none;
+}
+@media print {
+  .print-break { break-after: page; }
 }

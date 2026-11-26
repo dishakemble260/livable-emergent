@@ -33,7 +33,8 @@ class CompanyOut(BaseModel):
     id: str
     name: str
     account_id: str
-    role: str  # my role here: admin | staff
+    role: str  # my role here: admin | accountant | staff
+    perms: list[str] = []  # what I may do here (see lib/auth.PERMS)
     is_mine: bool  # I own the account this company belongs to
     archived: bool = False
     usable: bool  # account active + entitled and company not archived
@@ -57,15 +58,18 @@ class MemberOut(BaseModel):
     name: str = ""
     role: str
     is_account_owner: bool = False
+    perms: list[str] = []  # effective permissions
+    custom_perms: bool = False  # True when the admin picked permissions by hand
 
 
 class MemberAdd(BaseModel):
     email: str = Field(min_length=3, max_length=200)
-    role: Literal["admin", "staff"] = "staff"
+    role: Literal["admin", "accountant", "staff"] = "staff"
 
 
 class MemberRole(BaseModel):
-    role: Literal["admin", "staff"]
+    role: Literal["admin", "accountant", "staff"]
+    perms: Optional[list[str]] = None  # None = the role's default permissions
 
 
 # ---- Super Admin

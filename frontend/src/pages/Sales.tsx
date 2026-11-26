@@ -89,7 +89,7 @@ export default function Sales() {
               <TableHead className="text-right">Discount</TableHead>
               <TableHead className="text-right">Revenue</TableHead>
               <TableHead className="owner-only text-right">Profit</TableHead>
-              <TableHead className="owner-only w-10" />
+              <TableHead className="need-sales_delete w-10" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -115,7 +115,7 @@ export default function Sales() {
                 <TableCell className={cn(num, "text-amber-300")}>{m(s.discount_amount)}</TableCell>
                 <TableCell className={num}>{m(s.revenue)}</TableCell>
                 <TableCell className={cn(num, "owner-only", s.profit >= 0 ? "text-emerald-400" : "text-red-400")}>{m(s.profit)}</TableCell>
-                <TableCell className="owner-only">
+                <TableCell className="need-sales_delete">
                   <Button size="icon-sm" variant="ghost" onClick={() => setDeleting(s)} title="Delete sale" data-testid={`sale-delete-${s.id}`}>
                     <Trash2 className="size-4 text-red-400" />
                   </Button>
@@ -132,7 +132,7 @@ export default function Sales() {
                 <TableCell className={cn(num, "text-amber-300")} data-testid="sales-total-discount">{m(sum((s) => s.discount_amount))}</TableCell>
                 <TableCell className={num} data-testid="sales-total-revenue">{m(sum((s) => s.revenue))}</TableCell>
                 <TableCell className={cn(num, "owner-only text-emerald-400")} data-testid="sales-total-profit">{m(sum((s) => s.profit))}</TableCell>
-                <TableCell className="owner-only" />
+                <TableCell className="need-sales_delete" />
               </TableRow>
             </TableFooter>
           )}

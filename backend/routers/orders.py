@@ -1,11 +1,14 @@
 """Customer bills: goods + services on one bill, optional GST tax invoice, payments, delivery status, ledger."""
 
+import io
 import re
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends, HTTPException
+import pandas as pd
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 
-from lib.auth import require_auth, require_owner
+from lib.auth import require_auth, require_perm
 from lib.dates import today_iso
 from lib.db import db
 from lib.store import get_row, get_settings
@@ -21,6 +24,7 @@ from models.ops import (
 )
 from models.product import OkResult
 from models.sale import SaleCreate
+from models.team import BulkAction, BulkActionResult
 from routers.ops import create_service
 from routers.sales import create_sale
 
@@ -91,6 +95,39 @@ async def customer_ledger():
         ))
     out.sort(key=lambda c: (-c.balance, c.name.lower()))
     return out
+
+
+@router.post("/orders/bulk-action", response_model=BulkActionResult, dependencies=[Depends(require_perm("sales_delete"))])
+async def bulk_action_orders(body: BulkAction):
+    """Archive tucks bills away from the list; payments, GST and the customer ledger are unchanged."""
+    changed = 0
+    for oid in dict.fromkeys(body.ids):
+        res = await db.orders.update_one({"id": oid, "archived": {"$ne": body.action == "archive"}},
+                                         {"$set": {"archived": body.action == "archive"}})
+        changed += res.modified_count
+    return BulkActionResult(changed=changed)
+
+
+@router.get("/orders/export")
+async def export_orders(ids: str = Query("", max_length=100000)):
+    wanted = [i for i in ids.split(",") if i]
+    flt = {"id": {"$in": wanted}} if wanted else {"archived": {"$ne": True}}
+    docs = await db.orders.find(flt, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(5000)
+    rows = []
+    for d in docs:
+        o = Order(**d)
+        rows.append({"Bill": o.bill_no, "Date": o.date, "Customer": o.customer_name, "Phone": o.customer_phone,
+                     "Goods": o.goods_total, "Services": o.service_total, "Discount": o.discount_total, "Taxable": o.taxable_total,
+                     "CGST": o.cgst, "SGST": o.sgst, "IGST": o.igst_amount, "Total": o.grand_total, "Paid": o.paid_total,
+                     "Balance": o.balance, "GST invoice": "yes" if o.gst_invoice else "no", "Customer GSTIN": o.customer_gstin,
+                     "Delivery": o.status if o.due_date else "", "Ready by": o.due_date, "Archived": "yes" if o.archived else ""})
+    safe = lambda v: f"'{v}" if isinstance(v, str) and v[:1] in "=+-@" else v  # noqa: E731 — no spreadsheet formulas from user text
+    rows = [{k: safe(v) for k, v in r.items()} for r in rows]
+    buf = io.BytesIO()
+    pd.DataFrame(rows).to_excel(buf, index=False, sheet_name="Bills", engine="openpyxl")
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="bills-{today_iso()}.xlsx"'})
 
 
 @router.get("/orders/{order_id}", response_model=Order)
@@ -169,7 +206,7 @@ async def set_status(order_id: str, body: OrderStatusUpdate):
     return await get_order(order_id)
 
 
-@router.delete("/orders/{order_id}", response_model=OkResult, dependencies=[Depends(require_owner)])
+@router.delete("/orders/{order_id}", response_model=OkResult, dependencies=[Depends(require_perm("sales_delete"))])
 async def delete_order(order_id: str):
     """Cancelling a bill removes its sales (stock returns) and its service jobs."""
     if (await db.orders.delete_one({"id": order_id})).deleted_count == 0:

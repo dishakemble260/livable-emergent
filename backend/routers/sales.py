@@ -2,7 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from lib.auth import current_member, for_member, require_auth, require_owner
+from lib.auth import current_member, for_member, require_auth, require_perm
 from lib.dates import today_iso
 from lib.db import db
 from lib.store import get_row
@@ -60,7 +60,7 @@ async def create_sale(body: SaleCreate) -> Sale:
     return sale
 
 
-@router.delete("/sales/{sale_id}", response_model=OkResult, dependencies=[Depends(require_owner)])
+@router.delete("/sales/{sale_id}", response_model=OkResult, dependencies=[Depends(require_perm("sales_delete"))])
 async def delete_sale(sale_id: str):
     res = await db.sales.delete_one({"id": sale_id})
     if res.deleted_count == 0:

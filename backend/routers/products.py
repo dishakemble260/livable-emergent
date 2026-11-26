@@ -4,7 +4,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from lib.auth import current_member, for_member, require_auth, require_owner
+from lib.auth import current_member, for_member, require_auth, require_perm
 from lib.dates import today_iso
 from lib.db import db
 from lib.store import fmt_code, get_row, get_settings, list_rows, max_code_seq
@@ -19,6 +19,7 @@ from models.product import (
     StockRow,
     Summary,
 )
+from models.team import BulkAction, BulkActionResult
 
 router = APIRouter(tags=["products"], dependencies=[Depends(require_auth)])
 
@@ -28,16 +29,29 @@ async def list_products(member: dict = Depends(current_member)):
     return [for_member(r, member) for r in await list_rows()]
 
 
-@router.get("/products/next-codes", response_model=NextCodes, dependencies=[Depends(require_owner)])
+@router.get("/products/next-codes", response_model=NextCodes, dependencies=[Depends(require_perm("stock_edit"))])
 async def next_codes(count: int = Query(1, ge=1, le=500)):
     s = await get_settings()
     start = await max_code_seq(s.code_prefix)
     return NextCodes(codes=[fmt_code(s.code_prefix, start + i + 1) for i in range(count)])
 
 
-@router.get("/products/export", dependencies=[Depends(require_owner)])
-async def export_products():
+@router.post("/products/bulk-action", response_model=BulkActionResult, dependencies=[Depends(require_perm("stock_edit"))])
+async def bulk_action_products(body: BulkAction):
+    """Archive hides items from the stock list (sales, bills and history stay intact); restore brings them back."""
+    changed = 0
+    for pid in dict.fromkeys(body.ids):
+        res = await db.products.update_one({"id": pid, "archived": {"$ne": body.action == "archive"}},
+                                           {"$set": {"archived": body.action == "archive"}})
+        changed += res.modified_count
+    return BulkActionResult(changed=changed)
+
+
+@router.get("/products/export", dependencies=[Depends(require_perm("view_costs"))])
+async def export_products(ids: str = Query("", max_length=100000)):
     rows = await list_rows()
+    wanted = {i for i in ids.split(",") if i}
+    rows = [r for r in rows if r.id in wanted] if wanted else [r for r in rows if not r.archived]
     s = await get_settings()
     df = pd.DataFrame([
         {
@@ -72,7 +86,7 @@ async def export_products():
     )
 
 
-@router.post("/products", response_model=StockRow, dependencies=[Depends(require_owner)])
+@router.post("/products", response_model=StockRow, dependencies=[Depends(require_perm("stock_edit"))])
 async def create_product(body: ProductInput):
     s = await get_settings()
     code = body.code or fmt_code(s.code_prefix, await max_code_seq(s.code_prefix) + 1)
@@ -83,7 +97,7 @@ async def create_product(body: ProductInput):
     return await get_row(product.id)
 
 
-@router.post("/products/bulk", response_model=BulkResult, dependencies=[Depends(require_owner)])
+@router.post("/products/bulk", response_model=BulkResult, dependencies=[Depends(require_perm("stock_edit"))])
 async def bulk_upsert(body: BulkRequest):
     """New codes are inserted; an existing code is a restock (qty added, cost updated)."""
     s = await get_settings()
@@ -109,7 +123,7 @@ async def bulk_upsert(body: BulkRequest):
     return BulkResult(created=created, restocked=restocked, codes=codes)
 
 
-@router.patch("/products/{product_id}", response_model=StockRow, dependencies=[Depends(require_owner)])
+@router.patch("/products/{product_id}", response_model=StockRow, dependencies=[Depends(require_perm("stock_edit"))])
 async def update_product(product_id: str, body: ProductUpdate):
     changes = body.model_dump(exclude_unset=True)
     for key in ("code", "name", "in_qty", "base_cost", "pricing_mode", "division", "unit", "kind"):
@@ -132,7 +146,7 @@ async def update_product(product_id: str, body: ProductUpdate):
     return row
 
 
-@router.delete("/products/{product_id}", response_model=OkResult, dependencies=[Depends(require_owner)])
+@router.delete("/products/{product_id}", response_model=OkResult, dependencies=[Depends(require_perm("stock_edit"))])
 async def delete_product(product_id: str):
     await _guard_delete(product_id)
     res = await db.products.delete_one({"id": product_id})

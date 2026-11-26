@@ -74,6 +74,7 @@ class ProductUpdate(BaseModel):
 
 class Product(ProductInput):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    archived: bool = False
     created_at: str = Field(default_factory=_now)
 
 
