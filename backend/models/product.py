@@ -5,7 +5,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 PricingMode = Literal["default", "multiplier", "gst_margin", "fixed"]
-Division = Literal["trade", "fabric", "wallpaper", "manufacturing"]
+Division = Literal["trade", "fabric", "wallpaper", "curtains", "manufacturing"]
 Kind = Literal["goods", "raw_material", "finished"]
 
 
@@ -32,11 +32,16 @@ class ProductInput(BaseModel):
     in_qty: float = Field(0, ge=0)
     base_cost: float = Field(0, ge=0)
     pricing_mode: PricingMode = "default"
-    gst_pct: Optional[float] = Field(None, ge=0, le=100)
-    margin_pct: Optional[float] = Field(None, ge=0)
+    gst_pct: Optional[float] = Field(None, ge=0, le=40)  # product GST rate (None = category / store default)
+    margin_pct: Optional[float] = Field(None, ge=0)  # owner margin % on base cost
+    architect_pct: Optional[float] = Field(None, ge=0, le=500)  # architect allocation % on base cost
+    max_discount_pct: Optional[float] = Field(None, ge=0, le=100)  # owner's cap on discount (None = up to break-even)
     multiplier: Optional[float] = Field(None, gt=0)
     fixed_mrp: Optional[float] = Field(None, ge=0)
     division: Division = "trade"
+    category: str = Field("", max_length=60)
+    subcategory: str = Field("", max_length=60)
+    location: str = Field("", max_length=60)
     unit: str = Field("pcs", min_length=1, max_length=12)
     kind: Kind = "goods"
     roll_sqft: Optional[float] = Field(None, gt=0)  # wallpaper: sqft covered by one roll
@@ -58,11 +63,16 @@ class ProductUpdate(BaseModel):
     in_qty: Optional[float] = Field(None, ge=0)
     base_cost: Optional[float] = Field(None, ge=0)
     pricing_mode: Optional[PricingMode] = None
-    gst_pct: Optional[float] = Field(None, ge=0, le=100)
+    gst_pct: Optional[float] = Field(None, ge=0, le=40)
     margin_pct: Optional[float] = Field(None, ge=0)
+    architect_pct: Optional[float] = Field(None, ge=0, le=500)
+    max_discount_pct: Optional[float] = Field(None, ge=0, le=100)
     multiplier: Optional[float] = Field(None, gt=0)
     fixed_mrp: Optional[float] = Field(None, ge=0)
     division: Optional[Division] = None
+    category: Optional[str] = Field(None, max_length=60)
+    subcategory: Optional[str] = Field(None, max_length=60)
+    location: Optional[str] = Field(None, max_length=60)
     unit: Optional[str] = Field(None, min_length=1, max_length=12)
     kind: Optional[Kind] = None
     roll_sqft: Optional[float] = Field(None, gt=0)
@@ -79,8 +89,15 @@ class Product(ProductInput):
 
 
 class StockRow(Product):
-    mrp: float
+    mrp: float  # final customer price per unit, GST included
     formula_label: str
+    gst_rate: float = 0  # effective GST %
+    selling_pre_gst: float = 0  # selling price before GST
+    gst_amount: float = 0  # GST per unit
+    owner_margin_value: float = 0  # owner's share per unit (selling before GST − cost − architect)
+    architect_value: float = 0  # architect allocation per unit
+    loss_discount_pct: float = 0  # discount % at which the sale hits base cost
+    max_discount_allowed: float = 0  # min(owner cap, break-even)
     sold_qty: float
     used_qty: float  # consumed as raw material in production
     closing_qty: float

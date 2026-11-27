@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 const PRESET: Record<ServiceDivision, { service_type: string; unit: string }> = {
   fabric: { service_type: "Stitching", unit: "mtr" },
   wallpaper: { service_type: "Installation", unit: "sqft" },
+  curtains: { service_type: "Curtain stitching", unit: "mtr" },
   trade: { service_type: "Fitting", unit: "pcs" },
   manufacturing: { service_type: "Job work", unit: "pcs" },
 };

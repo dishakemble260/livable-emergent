@@ -7,7 +7,8 @@ from fastapi.responses import StreamingResponse
 from lib.auth import current_member, for_member, require_auth, require_perm
 from lib.dates import today_iso
 from lib.db import db
-from lib.store import fmt_code, get_row, get_settings, list_rows, max_code_seq
+from lib.codes import next_codes as gen_codes, taken_codes
+from lib.store import get_row, get_settings, list_rows
 from models.product import (
     BulkRequest,
     BulkResult,
@@ -19,7 +20,7 @@ from models.product import (
     StockRow,
     Summary,
 )
-from models.team import BulkAction, BulkActionResult
+from models.team import BulkAction, BulkActionResult, BulkCodes
 
 router = APIRouter(tags=["products"], dependencies=[Depends(require_auth)])
 
@@ -32,8 +33,7 @@ async def list_products(member: dict = Depends(current_member)):
 @router.get("/products/next-codes", response_model=NextCodes, dependencies=[Depends(require_perm("stock_edit"))])
 async def next_codes(count: int = Query(1, ge=1, le=500)):
     s = await get_settings()
-    start = await max_code_seq(s.code_prefix)
-    return NextCodes(codes=[fmt_code(s.code_prefix, start + i + 1) for i in range(count)])
+    return NextCodes(codes=await gen_codes(s, count))
 
 
 @router.post("/products/bulk-action", response_model=BulkActionResult, dependencies=[Depends(require_perm("stock_edit"))])
@@ -41,9 +41,30 @@ async def bulk_action_products(body: BulkAction):
     """Archive hides items from the stock list (sales, bills and history stay intact); restore brings them back."""
     changed = 0
     for pid in dict.fromkeys(body.ids):
-        res = await db.products.update_one({"id": pid, "archived": {"$ne": body.action == "archive"}},
-                                           {"$set": {"archived": body.action == "archive"}})
+        if body.action == "set_location":
+            res = await db.products.update_one({"id": pid}, {"$set": {"location": body.value.strip()}})
+        else:
+            res = await db.products.update_one({"id": pid, "archived": {"$ne": body.action == "archive"}},
+                                               {"$set": {"archived": body.action == "archive"}})
         changed += res.modified_count
+    return BulkActionResult(changed=changed)
+
+
+@router.post("/products/bulk-codes", response_model=BulkActionResult, dependencies=[Depends(require_perm("stock_edit"))])
+async def bulk_codes(body: BulkCodes):
+    """Assign many codes at once (spreadsheet-style fill). All-or-nothing: every code must be unique."""
+    ids = {i.id for i in body.items}
+    new = [i.code.strip() for i in body.items]
+    if len(set(new)) != len(new):
+        raise HTTPException(status_code=409, detail="Two selected items would get the same code")
+    others = {d["code"] async for d in db.products.find({"id": {"$nin": list(ids)}}, {"code": 1})}
+    others |= {d["code"] async for d in db.assets.find({}, {"code": 1})}
+    clash = [c for c in new if c in others]
+    if clash:
+        raise HTTPException(status_code=409, detail=f"Already used: {', '.join(clash[:5])}")
+    changed = 0
+    for i in body.items:
+        changed += (await db.products.update_one({"id": i.id}, {"$set": {"code": i.code.strip()}})).modified_count
     return BulkActionResult(changed=changed)
 
 
@@ -59,12 +80,21 @@ async def export_products(ids: str = Query("", max_length=100000)):
             "Item Code": r.item_code,
             "Name": r.name,
             "Division": r.division,
+            "Category": r.category,
+            "Subcategory": r.subcategory,
+            "HSN": r.hsn,
+            "Location": r.location,
+            "Status": "discontinued" if r.archived else "active",
             "Unit": r.unit,
             "Stock In": r.in_qty,
             "Used in Production": r.used_qty,
             "Base Cost": r.base_cost,
             "Formula": r.formula_label,
-            "MRP": r.mrp,
+            "Selling Price before GST": r.selling_pre_gst,
+            "GST %": r.gst_rate,
+            "GST Amount": r.gst_amount,
+            "Final Price (MRP)": r.mrp,
+            "Max Discount %": r.max_discount_allowed,
             "Sold Qty": r.sold_qty,
             "Closing Stock": r.closing_qty,
             "Investment Value": r.investment_value,
@@ -89,8 +119,10 @@ async def export_products(ids: str = Query("", max_length=100000)):
 @router.post("/products", response_model=StockRow, dependencies=[Depends(require_perm("stock_edit"))])
 async def create_product(body: ProductInput):
     s = await get_settings()
-    code = body.code or fmt_code(s.code_prefix, await max_code_seq(s.code_prefix) + 1)
-    if await db.products.find_one({"code": code}):
+    taken = await taken_codes()
+    code = body.code or (await gen_codes(s, 1, taken, division=body.division, category=body.category,
+                                         discountable=body.max_discount_pct != 0))[0]
+    if body.code and code in taken:
         raise HTTPException(status_code=409, detail=f"Code {code} already exists")
     product = Product(**{**body.model_dump(), "code": code})
     await db.products.insert_one(product.model_dump())
@@ -101,14 +133,13 @@ async def create_product(body: ProductInput):
 async def bulk_upsert(body: BulkRequest):
     """New codes are inserted; an existing code is a restock (qty added, cost updated)."""
     s = await get_settings()
-    seq = await max_code_seq(s.code_prefix)
+    taken = await taken_codes()
     created = restocked = 0
     codes: list[str] = []
     for item in body.items:
         code = item.code
         if not code:
-            seq += 1
-            code = fmt_code(s.code_prefix, seq)
+            code = (await gen_codes(s, 1, taken, division=item.division, category=item.category))[0]
         existing = await db.products.find_one({"code": code})
         if existing:
             update: dict = {"in_qty": existing.get("in_qty", 0) + item.in_qty}

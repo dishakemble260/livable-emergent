@@ -1,0 +1,116 @@
+{
+  "iteration": 5,
+  "summary": "Fresh briefing covering a billing/stock app (price split, orders/loss, quotations, customer GST, stock setup, assets/catalogs/discontinued, profit-in-hand/expenses, permissions). Wrote 8 backend pytest files (42/42 total backend tests pass) and 8 named browser checks (all passed), plus one re-run through the public preview URL. No app bugs found.",
+  "passed": 16,
+  "failed": 0,
+  "bugs": [],
+  "action_items": [],
+  "retest_needed": false,
+  "checks": [
+    {
+      "criterion": "Price split on stock items",
+      "name": "test_tscheck_price_split.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "GET /api/products (co-other-test) -> TESTLDS901 base_cost=100, margin_pct=40, architect_pct=10, gst_pct=18, max_discount_allowed=20; computed before_gst=150.00, gst_amount=27.00, mrp=177.00 matches API's mrp field."
+    },
+    {
+      "criterion": "Price split on stock items",
+      "name": "stock-price-split-display",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as other/co-other-test. stock-row-TESTLDS901: pregst=150.00, gst=18%/27.00, mrp=177.00, maxdisc=20%. Opened product dialog: cost-input=100, mrp-preview=177.00; cancelled without saving. Re-verified same assertions against the public preview URL (stock-price-split-display-preview)."
+    },
+    {
+      "criterion": "Max discount and loss warning on bills",
+      "name": "test_tscheck_loss_discount.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "POST /api/orders with discount_pct=60 on TESTLDS901 (base_cost 100) -> 409 {'detail':'...LOSS...'}; same body + allow_loss=true -> 200 bill_no INV-xxxx (order deleted after assertion)."
+    },
+    {
+      "criterion": "Max discount and loss warning on bills",
+      "name": "orders-discount-loss-warning",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "/orders/new: discount 25% (> max 20%) on TESTLDS901 shows order-goods-over-0 = 'above allowed discount'. Discount 60% shows 'below cost!' and submitting opens loss-confirm-dialog containing 'Selling below cost' with an admin-visible loss-approve-button; cancelled to avoid creating data."
+    },
+    {
+      "criterion": "Quotation to invoice",
+      "name": "test_tscheck_quotation_convert.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "POST /api/quotations -> QT-xxxx status=open, stock closing_qty unchanged. POST /convert -> 200 order with INV- bill_no; quotation re-fetched shows status=converted, order_id set. Second POST /convert -> 409. Order deleted after assertions."
+    },
+    {
+      "criterion": "Quotation to invoice",
+      "name": "quotation-to-invoice-convert",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Created quote via order-save-quote-button -> quote-number starts with QT-, quote-status=open. Clicked quote-convert-button -> navigated to new /orders/:id invoice. Back on the quotation page quote-status=converted and quote-invoice-link visible."
+    },
+    {
+      "criterion": "Customer GST reuse",
+      "name": "test_tscheck_customer_gst_reuse.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "GET /api/customer-profiles -> phone 9000000001 has gstin=29ABCDE1234F1Z5, registered=true. POST /api/orders with customer_gstin='NOTAGSTIN' on a GST invoice -> 422 {'detail':'...GSTIN...'}."
+    },
+    {
+      "criterion": "Customer GST reuse",
+      "name": "customer-gst-reuse-autofill",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "/orders/new: typed phone 9000000001 and blurred -> order-customer-profile shows 'GST registered' and '29ABCDE1234F1Z5'."
+    },
+    {
+      "criterion": "Stock setup",
+      "name": "test_tscheck_fill_codes.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "Created tscheck product, POST /api/products/bulk-codes assigned TESTLDS902 (200, changed=1); re-posting with code TESTLDS901 (already used by the seeded item) -> 409 detail mentions TESTLDS901. Product deleted after assertions."
+    },
+    {
+      "criterion": "Stock setup",
+      "name": "stock-setup-masters-and-fillcodes",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Settings masters-card visible, contains 'Curtains' and code-preview. Created 2 tscheck products on Stock, selected both, bulk-codes dialog Fill from TSCHECKFC001 -> rows became TSCHECKFC001/TSCHECKFC002, saved (200). Re-ran Fill from TESTLDS901 -> rows TESTLDS901/TESTLDS902, save POST /api/products/bulk-codes returned 409 (duplicate clash with seeded code). Cleaned up created products via API."
+    },
+    {
+      "criterion": "Assets, catalogs and discontinued",
+      "name": "test_tscheck_discontinued.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "Created tscheck product, POST /api/products/bulk-action archive -> archived=true; POST /api/orders against it -> 400 'discontinued'. POST bulk-action restore -> archived=false. Product deleted after assertions."
+    },
+    {
+      "criterion": "Assets, catalogs and discontinued",
+      "name": "assets-catalogs-lookup-discontinued",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Created tscheck asset and catalog via /assets, both got auto codes; GET /api/lookup?code=<asset-code> returned 200 with matching code/name. Created tscheck stock item, bulk-archived it from Stock, confirmed it disappeared from the active list and appeared on /discontinued (discontinued-row-<code>); clicked Restore and it disappeared from /discontinued. Product deleted after assertions (asset/catalog left as tscheck- residue, acceptable)."
+    },
+    {
+      "criterion": "Profit in hand and expense types",
+      "name": "profit-in-hand-and-expense-types",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Expenses form: selected Money type = Personal withdrawal, amount 500, submitted -> row appears in expenses-table. GET /api/reports/pnl?period=month expenses field unchanged before/after (withdrawal excluded from P&L). /reports cash-flow-card shows cash-flow-received, cash-flow-remaining and a 'Personal withdrawals' line. Expense deleted after assertions."
+    },
+    {
+      "criterion": "Permissions and isolation",
+      "name": "test_tscheck_permissions_isolation.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "Staff token (main company): POST /api/assets -> 403; GET /api/products rows all have max_discount_allowed=0 and base_cost=0. Owner token (main company): GET /api/lookup?code=TESTLDS901 -> 404. Other token (co-other-test): same lookup -> 200."
+    },
+    {
+      "criterion": "Permissions and isolation",
+      "name": "permissions-staff-restricted-view",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Signed in as staff on the main company: asset-add-button hidden (CSS need-stock_edit rule), stock-investment-*/stock-profit-* cost columns hidden. Cross-checked POST /api/assets with the staff's own browser token -> 403."
+    }
+  ]
+}

@@ -49,7 +49,10 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
             <TableHead className="text-right">Stock in</TableHead>
             <TableHead className="owner-only text-right">Base cost</TableHead>
             <TableHead className="owner-only">Formula</TableHead>
-            <TableHead className="text-right">MRP</TableHead>
+            <TableHead className="text-right">Before GST</TableHead>
+            <TableHead className="text-right">GST</TableHead>
+            <TableHead className="text-right">Final price</TableHead>
+            <TableHead className="text-right">Max disc</TableHead>
             <TableHead className="text-right">Sold</TableHead>
             <TableHead className="text-right">Used</TableHead>
             <TableHead className="text-right">Closing</TableHead>
@@ -63,7 +66,7 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
         <TableBody>
           {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={15} className="py-14 text-center text-muted-foreground" data-testid="stock-empty">
+              <TableCell colSpan={18} className="py-14 text-center text-muted-foreground" data-testid="stock-empty">
                 {loading ? "Loading stock…" : failed ? "Stock could not be loaded right now." : "No products yet — scan a bill or import an Excel list to get started."}
               </TableCell>
             </TableRow>
@@ -84,7 +87,15 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
                     {r.kind !== "goods" && ` · ${KIND_LABELS[r.kind]}`}
                   </Badge>
                   {r.item_code && <span className="font-mono text-[11px] text-muted-foreground">{r.item_code}</span>}
+                  {r.archived && <span className="rounded border border-red-500/40 px-1 text-[10px] text-red-300">discontinued</span>}
                 </div>
+                {(r.category || r.subcategory || r.location || r.hsn) && (
+                  <div className="mt-0.5 text-[11px] text-muted-foreground" data-testid={`stock-meta-${r.code}`}>
+                    {[r.category, r.subcategory].filter(Boolean).join(" › ")}
+                    {r.hsn && <span className="ml-1.5 font-mono">HSN {r.hsn}</span>}
+                    {r.location && <span className="ml-1.5 text-sky-300/80">@ {r.location}</span>}
+                  </div>
+                )}
               </TableCell>
               <TableCell className={num}>{qty(r.in_qty)} <span className="text-[10px] text-muted-foreground">{r.unit}</span></TableCell>
               <TableCell className={cn(num, "owner-only")}>{m(r.base_cost)}</TableCell>
@@ -102,11 +113,14 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
                   {r.formula_label}
                 </Badge>
               </TableCell>
+              <TableCell className={num} data-testid={`stock-pregst-${r.code}`}>{r.kind === "raw_material" ? "—" : m(r.selling_pre_gst)}</TableCell>
+              <TableCell className={cn(num, "text-xs text-amber-300")} data-testid={`stock-gst-${r.code}`}>{r.gst_rate}%<div className="text-[10px] text-muted-foreground">{m(r.gst_amount)}</div></TableCell>
               <TableCell className={cn(num, "font-medium text-foreground")} data-testid={`stock-mrp-${r.code}`}>
                 <button type="button" onClick={() => onEdit(r)} className="owner-pointer rounded px-1 transition-colors duration-150 hover:bg-secondary" title="Change MRP">
                   {m(r.mrp)}
                 </button>
               </TableCell>
+              <TableCell className={cn(num, "text-xs")} data-testid={`stock-maxdisc-${r.code}`}>{r.max_discount_allowed ? `${r.max_discount_allowed}%` : "—"}</TableCell>
               <TableCell className={num} data-testid={`stock-sold-${r.code}`}>{qty(r.sold_qty)}</TableCell>
               <TableCell className={cn(num, "text-muted-foreground")} data-testid={`stock-used-${r.code}`}>{r.used_qty ? qty(r.used_qty) : "—"}</TableCell>
               <TableCell className={num} data-testid={`stock-closing-${r.code}`}>
@@ -150,7 +164,7 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
               <TableCell colSpan={2}>Totals · {rows.length} products</TableCell>
               <TableCell className={num}>{qty(total((r) => r.in_qty))}</TableCell>
               <TableCell className="owner-only" colSpan={2} />
-              <TableCell />
+              <TableCell colSpan={5} />
               <TableCell className={num}>{qty(total((r) => r.sold_qty))}</TableCell>
               <TableCell className={num}>{qty(total((r) => r.used_qty))}</TableCell>
               <TableCell className={num}>{qty(total((r) => r.closing_qty))}</TableCell>

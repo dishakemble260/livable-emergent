@@ -36,11 +36,9 @@ export function draftFromBill(item: BillItem, s: Settings): DraftItem {
     bill_mrp: item.bill_mrp,
   };
   // A bill GST rate that differs from the store default switches the line to its own GST + default margin.
-  if (item.gst_pct !== null && s.default_mode === "gst_margin" && item.gst_pct !== s.default_gst_pct) {
-    d.pricing_mode = "gst_margin";
-    d.gst_pct = item.gst_pct;
-    d.margin_pct = s.default_margin_pct;
-  }
+  // GST from the bill is the item's own rate (kept separate from margin); verify it on the review screen.
+  if (item.gst_pct !== null && item.gst_pct <= 40) d.gst_pct = item.gst_pct;
+  void s;
   return d;
 }
 
@@ -54,14 +52,20 @@ export const SHEET_FIELDS: { key: string; label: string }[] = [
   { key: "margin_pct", label: "Margin %" },
   { key: "multiplier", label: "Multiplier" },
   { key: "mrp", label: "MRP (kept as fixed)" },
-  { key: "unit", label: "Unit (pcs / mtr / sqft)" },
+  { key: "unit", label: "Unit (pcs / mtr / sqft / rft …)" },
   { key: "division", label: "Division" },
+  { key: "category", label: "Category" },
+  { key: "subcategory", label: "Subcategory" },
+  { key: "hsn", label: "HSN" },
+  { key: "location", label: "Location" },
+  { key: "max_discount_pct", label: "Max discount %" },
 ];
 
 const UNIT_ALIASES: Record<string, string> = {
   m: "mtr", mt: "mtr", mtr: "mtr", mtrs: "mtr", meter: "mtr", metre: "mtr", meters: "mtr", metres: "mtr",
   sqft: "sqft", "sq ft": "sqft", "sq.ft": "sqft", "sq. ft": "sqft", sft: "sqft",
   pc: "pcs", pcs: "pcs", nos: "pcs", no: "pcs", piece: "pcs", pieces: "pcs",
+  rft: "rft", "running ft": "rft", "running foot": "rft", rf: "rft",
   kg: "kg", kgs: "kg", roll: "roll", rolls: "roll", set: "set", sets: "set", ltr: "ltr", box: "box",
 };
 
@@ -74,7 +78,8 @@ function normDivision(v: string): Division | null {
   const k = v.trim().toLowerCase();
   if (k.startsWith("fab")) return "fabric";
   if (k.startsWith("wall")) return "wallpaper";
-  if (k.startsWith("manu")) return "manufacturing";
+  if (k.startsWith("manu") || k.startsWith("raw")) return "manufacturing";
+  if (k.startsWith("curt") || k.startsWith("blind")) return "curtains";
   if (k.startsWith("trad")) return "trade";
   return null;
 }
@@ -106,6 +111,12 @@ export function draftFromSheet(
   d.division = normDivision(str("division")) ?? fallbackDivision;
   d.unit = normUnit(str("unit")) || DIVISION_UNIT[d.division];
   d.kind = d.division === "manufacturing" ? "raw_material" : "goods";
+  d.category = str("category");
+  d.subcategory = str("subcategory");
+  d.hsn = str("hsn").slice(0, 12);
+  d.location = str("location");
+  const maxd = parseNum(get("max_discount_pct"));
+  if (maxd !== null && maxd >= 0 && maxd <= 100) d.max_discount_pct = maxd;
   const mrp = parseNum(get("mrp"));
   const mult = parseNum(get("multiplier"));
   const gst = parseNum(get("gst_pct"));
@@ -117,11 +128,12 @@ export function draftFromSheet(
   } else if (mult !== null && mult > 0) {
     d.pricing_mode = "multiplier";
     d.multiplier = mult;
-  } else if (gst !== null || margin !== null) {
+  } else if (margin !== null) {
     d.pricing_mode = "gst_margin";
-    d.gst_pct = gst ?? s.default_gst_pct;
-    d.margin_pct = margin ?? s.default_margin_pct;
+    d.margin_pct = margin;
   }
+  if (gst !== null && gst >= 0 && gst <= 40) d.gst_pct = gst;
+  void s;
   return d;
 }
 

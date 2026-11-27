@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 TENANT_COLLECTIONS = {
     "products", "sales", "services", "production", "expenses", "orders",
-    "purchase_orders", "settings", "insights",
+    "purchase_orders", "settings", "insights", "quotations", "customers", "assets",
 }
 
 _company: ContextVar[Optional[str]] = ContextVar("company_id", default=None)

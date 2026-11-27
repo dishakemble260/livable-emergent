@@ -6,7 +6,7 @@ from typing import Optional
 
 from lib.db import db
 from lib.tenant import current_company_id
-from lib.pricing import compute_mrp
+from lib.pricing import breakdown
 from models.product import Product, StockRow
 from models.settings import Settings
 
@@ -46,7 +46,7 @@ async def sold_aggregates(product_id: Optional[str] = None) -> dict[str, dict]:
 
 def build_row(doc: dict, s: Settings, agg: dict[str, dict]) -> StockRow:
     p = Product(**doc)
-    mrp, label = compute_mrp(p, s)
+    b = breakdown(p, s)
     a = agg.get(p.id, {})
     sold_qty = a.get("sold_qty", 0)
     used_qty = a.get("used_qty", 0)
@@ -55,8 +55,15 @@ def build_row(doc: dict, s: Settings, agg: dict[str, dict]) -> StockRow:
     closing = p.in_qty - sold_qty - used_qty
     return StockRow(
         **p.model_dump(),
-        mrp=mrp,
-        formula_label=label,
+        mrp=b["mrp"],
+        formula_label=b["label"],
+        gst_rate=b["gst_rate"],
+        selling_pre_gst=b["selling_pre_gst"],
+        gst_amount=b["gst_amount"],
+        owner_margin_value=b["owner_margin_value"],
+        architect_value=b["architect_value"],
+        loss_discount_pct=b["loss_discount_pct"],
+        max_discount_allowed=b["max_discount_allowed"],
         sold_qty=round(sold_qty, 3),
         used_qty=round(used_qty, 3),
         closing_qty=round(closing, 3),

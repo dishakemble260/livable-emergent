@@ -1,4 +1,5 @@
-Code,Item Code,Item Name,Qty,Cost Price,GST %,MRP
-,KRT-201,Cotton Kurta - Yellow (M),15,320,5,
-,JNS-110,Denim Jeans - Slim 32,10,650,12,
-,SCF-03,Woollen Scarf - Grey,25,140,,399
+Code,Item Code,Item Name,Category,Subcategory,HSN,Unit,Qty,Cost Price,GST %,Margin %,Max Discount %,Location,Division,MRP
+,KRT-201,Single seater sofa - Teal,Furniture,Single seater,9401,pcs,2,18000,18,40,10,Display showroom,trade,
+,RT-110,Ripple track 10 ft,Curtain tracks,Ripple track,8302,rft,40,95,18,60,15,Godown,curtains,
+,BLK-03,Blackout curtain fabric,Curtain fabrics,Blackout,5407,mtr,120,240,5,70,12,Godown,curtains,
+,PLY-18,Plywood 18mm,Raw materials,Plywood,4412,sqft,320,85,18,,,Godown,manufacturing,

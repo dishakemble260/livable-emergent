@@ -8,8 +8,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from models.product import Division
 
-ServiceDivision = Literal["fabric", "wallpaper", "trade", "manufacturing"]
-ExpenseDivision = Literal["general", "trade", "fabric", "wallpaper", "manufacturing"]
+ServiceDivision = Literal["fabric", "wallpaper", "curtains", "trade", "manufacturing"]
+ExpenseDivision = Literal["general", "trade", "fabric", "wallpaper", "curtains", "manufacturing"]
 
 
 def _id() -> str:
@@ -66,7 +66,15 @@ class ProductionCreate(BaseModel):
     materials: list[MaterialUseIn] = Field(min_length=1)
     labour_cost: float = Field(0, ge=0)
     overhead_cost: float = Field(0, ge=0)
+    services: list["ServiceCost"] = []  # polishing, transport, stitching … with provider and payment
     note: str = Field("", max_length=200)
+
+
+class ServiceCost(BaseModel):
+    category: str = Field(min_length=1, max_length=40)  # Labour, Transportation, Stitching, Polishing, Installation, Other
+    provider: str = Field("", max_length=80)
+    amount: float = Field(gt=0)
+    paid: float = Field(0, ge=0)
 
 
 class ProductionBatch(BaseModel):
@@ -81,6 +89,8 @@ class ProductionBatch(BaseModel):
     material_cost: float
     labour_cost: float
     overhead_cost: float
+    services: list[ServiceCost] = []
+    services_cost: float = 0
     total_cost: float
     unit_cost: float
     note: str = ""
@@ -93,12 +103,26 @@ class ExpenseCreate(BaseModel):
     division: ExpenseDivision = "general"
     amount: float = Field(gt=0)
     note: str = Field("", max_length=200)
+    # expense = running cost (in P&L); the others are money moved out of profit, NOT expenses
+    kind: Literal["expense", "withdrawal", "investment", "restock"] = "expense"
 
 
 class Expense(ExpenseCreate):
     id: str = Field(default_factory=_id)
     date: str
     created_at: str = Field(default_factory=_now)
+
+
+class CashFlow(BaseModel):
+    period: str
+    received: float = 0  # cash/UPI/card/bank actually received
+    expense: float = 0
+    withdrawal: float = 0  # personal withdrawals
+    investment: float = 0  # invested in other things
+    restock: float = 0  # reinvested in stock
+    remaining: float = 0  # business cash left from this month's transactions
+    accounting_profit: float = 0  # net profit from P&L (includes unpaid bills)
+    by_category: dict[str, float] = {}
 
 
 class PnlRow(BaseModel):
@@ -209,6 +233,8 @@ class OrderCreate(BaseModel):
     gst_mode: Literal["inclusive", "exclusive"] = "inclusive"
     igst: bool = False
     customer_gstin: str = Field("", max_length=15)
+    discount_category: str = Field("", max_length=40)
+    allow_loss: bool = False  # owner/admin confirmed selling below cost
 
 
 PaymentMode = Literal["cash", "upi", "card", "bank"]
@@ -314,3 +340,6 @@ class CustomerSummary(BaseModel):
     last_date: str
     pending_deliveries: int
     order_ids: list[str]
+
+
+ProductionCreate.model_rebuild()

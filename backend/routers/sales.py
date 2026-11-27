@@ -21,14 +21,27 @@ async def list_sales(product_id: Optional[str] = None, member: dict = Depends(cu
 
 @router.post("/sales", response_model=Sale)
 async def create_sale_route(body: SaleCreate, member: dict = Depends(current_member)):
-    return for_member(await create_sale(body), member)
+    return for_member(await create_sale(body, member), member)
 
 
-async def create_sale(body: SaleCreate) -> Sale:
+def check_loss(row, price: float, allow_loss: bool, member: dict | None) -> None:
+    """Selling below base cost needs an owner/admin override (recorded in the change history)."""
+    if row.base_cost <= 0 or price / (1 + row.gst_rate / 100) >= row.base_cost - 0.005:
+        return
+    if not allow_loss:
+        raise HTTPException(status_code=409, detail=f"LOSS: {row.code} at this discount sells below its base cost "
+                                                    f"(max {row.loss_discount_pct:g}% before loss) — an admin must confirm")
+    if not member or member.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only the owner/admin can approve a sale below cost")
+
+
+async def create_sale(body: SaleCreate, member: dict | None = None) -> Sale:
     """Also used by customer bills."""
     row = await get_row(body.product_id)
     if not row:
         raise HTTPException(status_code=404, detail="Product not found")
+    if row.archived:
+        raise HTTPException(status_code=400, detail=f"{row.code} is discontinued — restore it before selling")
     if body.qty > row.closing_qty + 1e-9:
         raise HTTPException(status_code=400, detail=f"Only {row.closing_qty:g} left in stock for {row.code}")
     mrp = row.mrp
@@ -39,6 +52,7 @@ async def create_sale(body: SaleCreate) -> Sale:
     else:
         price = mrp
     price = round(price, 2)
+    check_loss(row, price, body.allow_loss, member)
     revenue = round(price * body.qty, 2)
     cost = round(row.base_cost * body.qty, 2)
     sale = Sale(
@@ -56,6 +70,8 @@ async def create_sale(body: SaleCreate) -> Sale:
         profit=round(revenue - cost, 2),
         note=body.note,
     )
+    if body.allow_loss and price / (1 + row.gst_rate / 100) < row.base_cost:
+        sale.note = (sale.note + " · below-cost sale approved by " + (member or {}).get("email", "admin")).strip(" ·")
     await db.sales.insert_one(sale.model_dump())
     return sale
 

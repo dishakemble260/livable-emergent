@@ -15,6 +15,7 @@ from lib.dates import today_iso
 from lib.db import db
 from lib.store import get_settings, list_rows
 from models.ops import (
+    CashFlow,
     DivisionSummary,
     InsightAnswer,
     InsightModel,
@@ -25,7 +26,7 @@ from models.ops import (
 )
 
 router = APIRouter(tags=["reports"], dependencies=[Depends(require_perm("reports"))])
-DIVISIONS = ["trade", "fabric", "wallpaper", "manufacturing"]
+DIVISIONS = ["trade", "fabric", "wallpaper", "curtains", "manufacturing"]
 
 
 def _finish(r: PnlRow) -> PnlRow:
@@ -73,7 +74,7 @@ async def build_pnl(period: Literal["month", "year"], year: Optional[int], divis
             r.service_income += j["amount"]
             r.service_cost += j["labour_cost"]
             r.discount_given += j["discount_amount"]
-    async for e in db.expenses.find({}, {"_id": 0}):
+    async for e in db.expenses.find({"kind": {"$nin": ["withdrawal", "investment", "restock"]}}, {"_id": 0}):
         dv = e.get("division", "general")
         if not in_scope(e["date"]):
             continue
@@ -117,11 +118,37 @@ async def build_pnl(period: Literal["month", "year"], year: Optional[int], divis
     )
 
 
+@router.get("/reports/cash-flow", response_model=CashFlow)
+async def cash_flow(month: str = Query(..., pattern=r"^\d{4}-\d{2}$")):
+    """Profit in hand: money actually received vs. where it went (recorded transactions only)."""
+    cf = CashFlow(period=month)
+    async for o in db.orders.find({}, {"_id": 0, "payments": 1, "id": 1}):
+        for p in o.get("payments", []):
+            if p["date"].startswith(month):
+                cf.received += p["amount"]
+    async for sl in db.sales.find({"date": {"$regex": f"^{month}"}, "order_id": {"$in": [None, ""]}}, {"_id": 0}):
+        cf.received += sl["revenue"]  # counter sales are paid on the spot
+    async for j in db.services.find({"date": {"$regex": f"^{month}"}, "order_id": {"$in": [None, ""]}}, {"_id": 0}):
+        cf.received += j["amount"]
+    async for e in db.expenses.find({"date": {"$regex": f"^{month}"}}, {"_id": 0}):
+        k = e.get("kind") or "expense"
+        setattr(cf, k, getattr(cf, k) + e["amount"])
+        if k == "expense":
+            cf.by_category[e["category"]] = round(cf.by_category.get(e["category"], 0) + e["amount"], 2)
+    rep = await build_pnl("month", int(month[:4]), "all")
+    row = next((r for r in rep.rows if r.period == month), None)
+    cf.accounting_profit = round(row.net_profit, 2) if row else 0
+    for f in ("received", "expense", "withdrawal", "investment", "restock"):
+        setattr(cf, f, round(getattr(cf, f), 2))
+    cf.remaining = round(cf.received - cf.expense - cf.withdrawal - cf.investment - cf.restock, 2)
+    return cf
+
+
 @router.get("/reports/pnl", response_model=PnlReport)
 async def pnl(
     period: Literal["month", "year"] = "month",
     year: Optional[int] = Query(None, ge=2000, le=2100),
-    division: Literal["all", "trade", "fabric", "wallpaper", "manufacturing"] = "all",
+    division: Literal["all", "trade", "fabric", "wallpaper", "curtains", "manufacturing"] = "all",
 ):
     if period == "month" and year is None:
         year = int(today_iso()[:4])
@@ -157,7 +184,7 @@ async def _context(year: Optional[int]) -> dict:
     batches = await db.production.find({}, {"_id": 0, "materials": 0}).sort("date", -1).to_list(30)
     services = await db.services.find({}, {"_id": 0}).sort("date", -1).to_list(50)
     exp_by_cat: dict[str, float] = defaultdict(float)
-    async for e in db.expenses.find({}, {"_id": 0}):
+    async for e in db.expenses.find({"kind": {"$nin": ["withdrawal", "investment", "restock"]}}, {"_id": 0}):
         exp_by_cat[e["category"]] += e["amount"]
     return {
         "currency": s.currency,

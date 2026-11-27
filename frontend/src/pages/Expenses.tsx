@@ -13,7 +13,9 @@ import { apiDelete, apiPost } from "@/lib/api";
 import { DIVISION_LABELS, DIVISIONS } from "@/lib/divisions";
 import { errorMessage, money } from "@/lib/format";
 import { invalidateStock, useExpenses, useSettings, useToday } from "@/lib/queries";
-import type { Expense, ExpenseCreate, ExpenseDivision, OkResult } from "@/lib/types";
+import type { Expense, ExpenseCreate, ExpenseDivision, OkResult , ExpenseKind } from "@/lib/types";
+
+const KIND_LABEL: Record<ExpenseKind, string> = { expense: "Running expense", restock: "Reinvest in stock", withdrawal: "Personal withdrawal", investment: "Investment elsewhere" };
 
 const CATEGORIES = ["Rent", "Salaries", "Tailor wages", "Electricity", "Transport", "Packaging", "Machine maintenance", "Marketing", "Misc"];
 const divLabel = (d: ExpenseDivision) => (d === "general" ? "Whole business" : DIVISION_LABELS[d]);
@@ -101,6 +103,13 @@ export default function Expenses() {
                   <SelectContent>
                     {(["general", ...DIVISIONS] as ExpenseDivision[]).map((d) => <SelectItem key={d} value={d} data-testid={`expense-division-${d}`}>{divLabel(d)}</SelectItem>)}
                   </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Money type</Label>
+                <Select value={f.kind ?? "expense"} onValueChange={(v: string) => set({ kind: v as ExpenseKind })}>
+                  <SelectTrigger className="w-full" data-testid="expense-kind-select"><SelectValue>{(v) => KIND_LABEL[v as ExpenseKind]}</SelectValue></SelectTrigger>
+                  <SelectContent>{(Object.keys(KIND_LABEL) as ExpenseKind[]).map((k) => <SelectItem key={k} value={k} data-testid={`expense-kind-${k}`}>{KIND_LABEL[k]}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">

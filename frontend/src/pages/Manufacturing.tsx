@@ -14,7 +14,7 @@ import { apiDelete, apiPatch, apiPost } from "@/lib/api";
 import { errorMessage, money, qty } from "@/lib/format";
 import { computeMrp } from "@/lib/pricing";
 import { invalidateStock, useProduction, useProducts, useSettings, useToday } from "@/lib/queries";
-import type { Kind, OkResult, ProductionBatch, ProductionCreate, Settings, StockRow } from "@/lib/types";
+import type { Kind, OkResult, ProductionBatch, ProductionCreate, Settings, StockRow , ServiceCost } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const num = "text-right font-mono tabular-nums";
@@ -216,6 +216,7 @@ function ProductionForm({ products, settings, today }: { products: StockRow[]; s
   const [overhead, setOverhead] = useState<number | null>(0);
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
+  const [svcs, setSvcs] = useState<ServiceCost[]>([]);
   const [auto, setAuto] = useState(true);
   const m = (n: number) => money(n, settings.currency);
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -252,7 +253,8 @@ function ProductionForm({ products, settings, today }: { products: StockRow[]; s
     .sort((a, b) => Number(b.kind === "raw_material") - Number(a.kind === "raw_material"));
   const finished = products.find((p) => p.id === finishedId);
   const materialCost = lines.reduce((a, l) => a + (products.find((p) => p.id === l.product_id)?.base_cost ?? 0) * (l.qty ?? 0), 0);
-  const total = materialCost + (labour ?? 0) + (overhead ?? 0);
+  const svcCost = svcs.reduce((a, s) => a + (s.amount || 0), 0);
+  const total = materialCost + (labour ?? 0) + (overhead ?? 0) + svcCost;
   const unitCost = qtyProduced ? total / qtyProduced : 0;
   const mrpPreview = finished ? computeMrp({ ...finished, base_cost: unitCost }, settings) : null;
 
@@ -281,8 +283,10 @@ function ProductionForm({ products, settings, today }: { products: StockRow[]; s
       materials: mats.map((l) => ({ product_id: l.product_id, qty: l.qty ?? 0 })),
       labour_cost: labour ?? 0,
       overhead_cost: overhead ?? 0,
+      services: svcs.filter((s) => s.category.trim() && s.amount > 0),
       note,
     });
+    setSvcs([]);
   };
 
   return (
@@ -378,11 +382,26 @@ function ProductionForm({ products, settings, today }: { products: StockRow[]; s
             <Input id="pr-note" value={note} onChange={(e) => setNote(e.target.value)} data-testid="production-note-input" />
           </div>
         </div>
+        <div className="space-y-2" data-testid="production-services">
+          <Label>Services & other costs (polishing, transport, stitching…)</Label>
+          {svcs.map((s, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <Input list="svc-cats" value={s.category} onChange={(e) => setSvcs((l) => l.map((x, j) => (j === i ? { ...x, category: e.target.value } : x)))} placeholder="Service" className="h-8 w-36" data-testid={`production-service-category-${i}`} />
+              <Input value={s.provider} onChange={(e) => setSvcs((l) => l.map((x, j) => (j === i ? { ...x, provider: e.target.value } : x)))} placeholder="Provider" className="h-8 w-36" data-testid={`production-service-provider-${i}`} />
+              <NumInput value={s.amount} onChange={(v) => setSvcs((l) => l.map((x, j) => (j === i ? { ...x, amount: v ?? 0 } : x)))} placeholder="Cost" className="h-8 w-24" data-testid={`production-service-amount-${i}`} />
+              <NumInput value={s.paid} onChange={(v) => setSvcs((l) => l.map((x, j) => (j === i ? { ...x, paid: v ?? 0 } : x)))} placeholder="Paid" className="h-8 w-24" data-testid={`production-service-paid-${i}`} />
+              <span className="text-xs text-muted-foreground">due {m(Math.max(0, (s.amount || 0) - (s.paid || 0)))}</span>
+            </div>
+          ))}
+          <datalist id="svc-cats">{["Labour", "Transportation", "Stitching", "Polishing", "Installation", "Other"].map((c) => <option key={c} value={c} />)}</datalist>
+          <Button type="button" size="sm" variant="outline" onClick={() => setSvcs((l) => [...l, { category: "", provider: "", amount: 0, paid: 0 }])} data-testid="production-add-service"><Plus className="size-4" /> Add service cost</Button>
+        </div>
       </div>
       <div className="flex flex-col justify-between gap-4 rounded-lg border border-emerald-500/20 bg-[#06281E]/50 p-4">
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between"><dt className="text-muted-foreground">Materials</dt><dd className="font-mono" data-testid="production-preview-material">{m(materialCost)}</dd></div>
           <div className="flex justify-between"><dt className="text-muted-foreground">Labour + overhead</dt><dd className="font-mono">{m((labour ?? 0) + (overhead ?? 0))}</dd></div>
+          <div className="flex justify-between"><dt className="text-muted-foreground">Services</dt><dd className="font-mono" data-testid="production-preview-services">{m(svcCost)}</dd></div>
           <div className="flex justify-between border-t border-border pt-2 font-medium"><dt>Total batch cost</dt><dd className="font-mono" data-testid="production-preview-total">{m(total)}</dd></div>
           <div className="flex justify-between"><dt className="text-muted-foreground">Cost per unit</dt><dd className="font-mono text-lg" data-testid="production-preview-unit-cost">{m(unitCost)}</dd></div>
           <div className="flex justify-between"><dt className="text-muted-foreground">MRP at this cost</dt><dd className="font-mono text-lg text-emerald-400" data-testid="production-preview-mrp">{mrpPreview ? m(mrpPreview.mrp) : "—"}</dd></div>

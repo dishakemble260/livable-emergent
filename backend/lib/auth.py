@@ -218,6 +218,7 @@ def require_perm(perm: str):
 _STAFF_HIDDEN = {
     "base_cost": 0, "investment_value": 0, "closing_value": 0, "cost_of_sold": 0, "profit": 0, "cost": 0,
     "labour_cost": 0, "unit_cost": 0, "margin_pct": None, "multiplier": None, "formula_label": "", "recipe": None,
+    "owner_margin_value": 0, "architect_value": 0, "loss_discount_pct": 0, "architect_pct": None, "extra_cost": 0,
 }
 
 
@@ -225,7 +226,10 @@ def for_member(obj: BaseModel, member: dict):
     """Company admin gets the full record; everyone else gets cost / profit fields blanked."""
     if "view_costs" in member.get("perms", []):
         return obj
-    return obj.model_copy(update={k: v for k, v in _STAFF_HIDDEN.items() if k in type(obj).model_fields})
+    upd = {k: v for k, v in _STAFF_HIDDEN.items() if k in type(obj).model_fields}
+    if "max_discount_allowed" in type(obj).model_fields:  # staff only see the owner's cap (break-even would reveal cost)
+        upd["max_discount_allowed"] = getattr(obj, "max_discount_pct", None) or 0
+    return obj.model_copy(update=upd)
 
 
 async def audit(actor: dict, action: str, target_type: str, target_id: str, detail: str = "", account_id: str = "") -> None:

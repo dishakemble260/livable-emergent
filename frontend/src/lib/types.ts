@@ -21,6 +21,29 @@ export interface Settings {
   gstin: string;
   service_gst_pct: number;
   service_sac: string;
+  default_architect_pct: number;
+  code_template: string;
+  serial_digits: number;
+  categories: CategoryDef[];
+  units: string[];
+  locations: string[];
+  discount_categories: DiscountCategory[];
+  label_width_mm: number;
+  label_height_mm: number;
+}
+
+export interface CategoryDef {
+  name: string;
+  division: string;
+  subcategories: string[];
+  margin_pct?: number | null;
+  architect_pct?: number | null;
+  gst_pct?: number | null;
+}
+
+export interface DiscountCategory {
+  name: string;
+  pct: number;
 }
 
 export interface Today {
@@ -28,7 +51,7 @@ export interface Today {
 }
 
 // models/product.py
-export type Division = "trade" | "fabric" | "wallpaper" | "manufacturing";
+export type Division = "trade" | "fabric" | "wallpaper" | "curtains" | "manufacturing";
 export type Kind = "goods" | "raw_material" | "finished";
 
 export interface RecipeLine {
@@ -61,6 +84,11 @@ export interface ProductInput {
   min_stock?: number | null;
   hsn?: string;
   supplier?: string;
+  architect_pct?: number | null;
+  max_discount_pct?: number | null;
+  category?: string;
+  subcategory?: string;
+  location?: string;
 }
 
 export type ProductUpdate = Partial<ProductInput>;
@@ -71,6 +99,13 @@ export interface StockRow extends ProductInput {
   created_at: string;
   mrp: number;
   formula_label: string;
+  gst_rate: number;
+  selling_pre_gst: number;
+  gst_amount: number;
+  owner_margin_value: number;
+  architect_value: number;
+  loss_discount_pct: number;
+  max_discount_allowed: number;
   sold_qty: number;
   used_qty: number;
   closing_qty: number;
@@ -305,7 +340,8 @@ export interface HistoryRow {
 
 export interface BulkAction {
   ids: string[];
-  action: "archive" | "restore";
+  action: "archive" | "restore" | "set_location";
+  value?: string;
 }
 
 export interface BulkActionResult {
@@ -394,7 +430,7 @@ export interface DraftItem extends ProductInput {
 }
 
 // models/ops.py
-export type ServiceDivision = "fabric" | "wallpaper" | "trade" | "manufacturing";
+export type ServiceDivision = "fabric" | "wallpaper" | "curtains" | "trade" | "manufacturing";
 export type ExpenseDivision = "general" | Division;
 
 export interface ServiceCreate {
@@ -443,7 +479,15 @@ export interface ProductionCreate {
   materials: MaterialUseIn[];
   labour_cost: number;
   overhead_cost: number;
+  services?: ServiceCost[];
   note: string;
+}
+
+export interface ServiceCost {
+  category: string;
+  provider: string;
+  amount: number;
+  paid: number;
 }
 
 export interface ProductionBatch {
@@ -458,6 +502,8 @@ export interface ProductionBatch {
   material_cost: number;
   labour_cost: number;
   overhead_cost: number;
+  services: ServiceCost[];
+  services_cost: number;
   total_cost: number;
   unit_cost: number;
   note: string;
@@ -470,6 +516,21 @@ export interface ExpenseCreate {
   division: ExpenseDivision;
   amount: number;
   note: string;
+  kind?: ExpenseKind;
+}
+
+export type ExpenseKind = "expense" | "withdrawal" | "investment" | "restock";
+
+export interface CashFlow {
+  period: string;
+  received: number;
+  expense: number;
+  withdrawal: number;
+  investment: number;
+  restock: number;
+  remaining: number;
+  accounting_profit: number;
+  by_category: Record<string, number>;
 }
 
 export interface Expense extends ExpenseCreate {
@@ -585,6 +646,80 @@ export interface OrderCreate {
   gst_mode: "inclusive" | "exclusive";
   igst: boolean;
   customer_gstin: string;
+  discount_category?: string;
+  allow_loss?: boolean;
+}
+
+// ---- models/sales_docs.py
+export interface CustomerProfileIn {
+  name: string;
+  phone: string;
+  registered: boolean;
+  gstin: string;
+  address: string;
+  discount_category: string;
+}
+
+export interface CustomerProfile extends CustomerProfileIn {
+  id: string;
+  created_at: string;
+}
+
+export interface QuotationCreate extends OrderCreate {
+  valid_till: string;
+}
+
+export interface Quotation {
+  id: string;
+  quote_no: string;
+  date: string;
+  status: "open" | "converted" | "cancelled" | "converting";
+  valid_till: string;
+  request: OrderCreate;
+  preview: Order;
+  order_id: string;
+  order_bill_no: string;
+  converted_at: string;
+  created_at: string;
+}
+
+export interface QuoteConvert {
+  advance_paid: number;
+  advance_mode: PaymentMode;
+  allow_loss: boolean;
+}
+
+export type AssetKind = "asset" | "catalog";
+
+export interface AssetIn {
+  kind: AssetKind;
+  code: string;
+  name: string;
+  category: string;
+  location: string;
+  related: string;
+  qty: number;
+  value: number;
+  note: string;
+}
+
+export interface Asset extends AssetIn {
+  id: string;
+  status: "active" | "discontinued";
+  created_at: string;
+}
+
+export interface LookupResult {
+  type: "product" | "asset" | "catalog";
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+}
+
+export interface CodeAssign {
+  id: string;
+  code: string;
 }
 
 export type OrderStatus = "pending" | "ready" | "delivered";

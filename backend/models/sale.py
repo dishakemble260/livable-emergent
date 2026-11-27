@@ -12,6 +12,7 @@ class SaleCreate(BaseModel):
     selling_price: Optional[float] = Field(None, ge=0)  # per unit
     discount_pct: Optional[float] = Field(None, ge=0, le=100)
     note: str = Field("", max_length=200)
+    allow_loss: bool = False  # owner/admin confirmed selling below cost
 
 
 class Sale(BaseModel):

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { UserButton, useAuth } from "@clerk/react";
 import { CompanySwitcher } from "@/components/CompanySwitcher";
-import { BarChart3, Boxes, Brain, CalendarCheck, Factory, FileSpreadsheet, FileText, History, Landmark, Receipt, ScanLine, Scissors, Settings2, ShieldAlert, ShoppingCart, Users, Wallet } from "lucide-react";
+import { Archive, BarChart3, Boxes, FileSignature, Package, Brain, CalendarCheck, Factory, FileSpreadsheet, FileText, History, Landmark, Receipt, ScanLine, Scissors, Settings2, ShieldAlert, ShoppingCart, Users, Wallet } from "lucide-react";
 import { setTokenGetter } from "@/lib/api";
 import { useBilling, useCurrentCompany, useMe } from "@/lib/queries";
 import { timeLeft } from "@/lib/razorpay";
@@ -15,9 +15,12 @@ const NAV: { to: string; label: string; icon: typeof Boxes; testid: string; perm
   { to: "/import", label: "Import Excel", icon: FileSpreadsheet, testid: "nav-import", perm: "stock_edit" },
   { to: "/purchase-orders", label: "Purchase", icon: ShoppingCart, testid: "nav-purchase-orders", perm: "purchases" },
   { to: "/sales", label: "Sales", icon: Receipt, testid: "nav-sales" },
-  { to: "/orders", label: "Bills", icon: FileText, testid: "nav-orders" },
+  { to: "/quotations", label: "Quotations", icon: FileSignature, testid: "nav-quotations" },
+  { to: "/orders", label: "Invoices", icon: FileText, testid: "nav-orders" },
   { to: "/daily", label: "Day Close", icon: CalendarCheck, testid: "nav-daily" },
   { to: "/customers", label: "Customers", icon: Users, testid: "nav-customers" },
+  { to: "/assets", label: "Assets", icon: Package, testid: "nav-assets" },
+  { to: "/discontinued", label: "Discontinued", icon: Archive, testid: "nav-discontinued" },
   { to: "/services", label: "Services", icon: Scissors, testid: "nav-services" },
   { to: "/manufacturing", label: "Manufacturing", icon: Factory, testid: "nav-manufacturing", perm: "manufacturing" },
   { to: "/expenses", label: "Expenses", icon: Wallet, testid: "nav-expenses", perm: "expenses" },

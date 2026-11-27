@@ -19,17 +19,18 @@ interface Props {
   settings: Settings;
   testid: string;
   compact?: boolean;
+  hideGst?: boolean; // the product dialog has its own GST field
 }
 
 const MODES = Object.keys(MODE_LABELS) as PricingMode[];
 
 export function defaultFormulaText(s: Settings): string {
   return s.default_mode === "multiplier"
-    ? `Cost × ${s.default_multiplier}`
-    : `+${s.default_gst_pct}% GST +${s.default_margin_pct}% margin`;
+    ? `Cost × ${s.default_multiplier}, then GST`
+    : `Cost +${s.default_margin_pct}% margin${s.default_architect_pct ? ` +${s.default_architect_pct}% architect` : ""}, then GST`;
 }
 
-export function PricingFields({ value, onChange, settings, testid, compact }: Props) {
+export function PricingFields({ value, onChange, settings, testid, compact, hideGst }: Props) {
   const setMode = (raw: string) => {
     const mode = raw as PricingMode;
     const patch: Partial<PricingValue> = { pricing_mode: mode };
@@ -80,14 +81,14 @@ export function PricingFields({ value, onChange, settings, testid, compact }: Pr
         )}
         {value.pricing_mode === "gst_margin" && (
           <>
-            {tag("GST%")}
-            <NumInput
+            {!hideGst && tag("GST%")}
+            {!hideGst && <NumInput
               value={value.gst_pct}
               onChange={(v) => onChange({ gst_pct: v })}
               placeholder={String(settings.default_gst_pct)}
               className={inputCls}
               data-testid={`${testid}-gst-input`}
-            />
+            />}
             {tag("Margin%")}
             <NumInput
               value={value.margin_pct}

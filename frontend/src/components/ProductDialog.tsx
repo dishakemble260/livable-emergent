@@ -11,7 +11,8 @@ import { PricingFields } from "@/components/PricingFields";
 import { apiPatch, apiPost } from "@/lib/api";
 import { DIVISION_LABELS, DIVISION_UNIT, DIVISIONS, KIND_LABELS, UNITS } from "@/lib/divisions";
 import { errorMessage, money } from "@/lib/format";
-import { computeMrp } from "@/lib/pricing";
+import { priceSplit } from "@/lib/pricing";
+import { PriceSplitPanel } from "@/components/PriceSplitPanel";
 import { invalidateStock } from "@/lib/queries";
 import type { Division, Kind, ProductInput, Settings, StockRow } from "@/lib/types";
 
@@ -54,6 +55,11 @@ function toInput(p: StockRow | null, defaults?: Partial<ProductInput>): ProductI
     min_stock: p?.min_stock ?? null,
     hsn: p?.hsn ?? "",
     supplier: p?.supplier ?? "",
+    architect_pct: p?.architect_pct ?? null,
+    max_discount_pct: p?.max_discount_pct ?? null,
+    category: p?.category ?? "",
+    subcategory: p?.subcategory ?? "",
+    location: p?.location ?? "",
     ...(p ? {} : defaults),
   };
 }
@@ -61,7 +67,9 @@ function toInput(p: StockRow | null, defaults?: Partial<ProductInput>): ProductI
 function ProductForm({ product, defaults, settings, onDone }: { product: StockRow | null; defaults?: Partial<ProductInput>; settings: Settings; onDone: () => void }) {
   const [form, setForm] = useState<ProductInput>(() => toInput(product, defaults));
   const set = (patch: Partial<ProductInput>) => setForm((f) => ({ ...f, ...patch }));
-  const { mrp, label } = computeMrp(form, settings);
+  const split = priceSplit(form, settings);
+  const cats = (settings.categories ?? []).filter((c) => c.division === form.division || !form.division);
+  const subs = (settings.categories ?? []).find((c) => c.name === form.category)?.subcategories ?? [];
 
   const save = useMutation({
     mutationFn: () =>
@@ -91,18 +99,18 @@ function ProductForm({ product, defaults, settings, onDone }: { product: StockRo
       </DialogHeader>
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-1.5">
-          <Label htmlFor="pf-code">Unique code</Label>
+          <Label htmlFor="pf-code">Code (unique · barcode)</Label>
           <Input
             id="pf-code"
             value={form.code}
             onChange={(e) => set({ code: e.target.value })}
-            placeholder={product ? "" : "Auto (e.g. PRD-0007)"}
+            placeholder={product ? "" : `Auto (e.g. ${settings.code_prefix}${"1".padStart(settings.serial_digits ?? 4, "0")})`}
             className="font-mono"
             data-testid="product-code-input"
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="pf-item">Item / supplier code</Label>
+          <Label htmlFor="pf-item">Supplier / catalog item code</Label>
           <Input id="pf-item" value={form.item_code} onChange={(e) => set({ item_code: e.target.value })} className="font-mono" data-testid="product-itemcode-input" />
         </div>
         <div className="col-span-2 space-y-1.5">
@@ -135,7 +143,7 @@ function ProductForm({ product, defaults, settings, onDone }: { product: StockRo
               <SelectValue>{(v) => String(v)}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {Array.from(new Set([...UNITS, form.unit])).map((u) => (
+              {Array.from(new Set([...(settings.units?.length ? settings.units : UNITS), form.unit])).map((u) => (
                 <SelectItem key={u} value={u} data-testid={`product-unit-${u}`}>{u}</SelectItem>
               ))}
             </SelectContent>
@@ -166,6 +174,30 @@ function ProductForm({ product, defaults, settings, onDone }: { product: StockRo
           </div>
         )}
         <div className="space-y-1.5">
+          <Label htmlFor="pf-cat">Category</Label>
+          <Input id="pf-cat" list="pf-cat-list" value={form.category ?? ""} onChange={(e) => set({ category: e.target.value })} placeholder="Pick or type a new one" data-testid="product-category-input" />
+          <datalist id="pf-cat-list">{cats.map((c) => <option key={c.name} value={c.name} />)}</datalist>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pf-sub">Subcategory</Label>
+          <Input id="pf-sub" list="pf-sub-list" value={form.subcategory ?? ""} onChange={(e) => set({ subcategory: e.target.value })} data-testid="product-subcategory-input" />
+          <datalist id="pf-sub-list">{subs.map((c) => <option key={c} value={c} />)}</datalist>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Stock location</Label>
+          <Select value={form.location || "__none"} onValueChange={(v: string) => set({ location: v === "__none" ? "" : v })}>
+            <SelectTrigger className="w-full" data-testid="product-location-select"><SelectValue>{(v) => (v === "__none" ? "Not set" : String(v))}</SelectValue></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none">Not set</SelectItem>
+              {Array.from(new Set([...(settings.locations ?? []), ...(form.location ? [form.location] : [])])).map((l) => <SelectItem key={l} value={l} data-testid={`product-location-${l}`}>{l}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pf-gst">GST rate % (this item)</Label>
+          <NumInput id="pf-gst" value={form.gst_pct ?? null} onChange={(v) => set({ gst_pct: v })} placeholder={`Default ${settings.default_gst_pct}%`} data-testid="product-gst-input" />
+        </div>
+        <div className="space-y-1.5">
           <Label htmlFor="pf-min">Low-stock alert at ({form.unit})</Label>
           <NumInput id="pf-min" value={form.min_stock ?? null} onChange={(v) => set({ min_stock: v })} placeholder="No alert" data-testid="product-min-stock-input" />
         </div>
@@ -182,19 +214,30 @@ function ProductForm({ product, defaults, settings, onDone }: { product: StockRo
           <NumInput id="pf-qty" value={form.in_qty} onChange={(v) => set({ in_qty: v ?? 0 })} data-testid="product-qty-input" />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="pf-cost">Base cost / {form.unit}</Label>
+          <Label htmlFor="pf-cost">Base cost / {form.unit} (excl. GST)</Label>
           <NumInput id="pf-cost" value={form.base_cost} onChange={(v) => set({ base_cost: v ?? 0 })} data-testid="product-cost-input" />
         </div>
       </div>
       <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-4">
-        <Label>MRP formula</Label>
-        <PricingFields value={form} onChange={set} settings={settings} testid="product-pricing" />
+        <Label>Pricing method</Label>
+        <PricingFields value={form} onChange={set} settings={settings} testid="product-pricing" hideGst />
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="pf-arch" className="text-xs">Architect allocation % (on cost)</Label>
+            <NumInput id="pf-arch" value={form.architect_pct ?? null} onChange={(v) => set({ architect_pct: v })} placeholder={`Default ${settings.default_architect_pct ?? 0}%`} data-testid="product-architect-input" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pf-maxd" className="text-xs">Maximum discount allowed %</Label>
+            <NumInput id="pf-maxd" value={form.max_discount_pct ?? null} onChange={(v) => set({ max_discount_pct: v })} placeholder="Up to break-even" data-testid="product-max-discount-input" />
+          </div>
+        </div>
         <div className="flex items-baseline justify-between border-t border-border pt-3">
-          <span className="text-xs text-muted-foreground" data-testid="product-formula-label">{label}</span>
+          <span className="text-xs text-muted-foreground" data-testid="product-formula-label">{split.label}</span>
           <span className="font-mono text-2xl font-medium tabular-nums" data-testid="product-mrp-preview">
-            {money(mrp, settings.currency)}
+            {money(split.mrp, settings.currency)}
           </span>
         </div>
+        <PriceSplitPanel split={split} baseCost={form.base_cost} currency={settings.currency} testid="product-price-split" />
       </div>
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onDone} data-testid="product-cancel-button">Cancel</Button>

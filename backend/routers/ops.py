@@ -87,14 +87,15 @@ async def create_production(body: ProductionCreate):
             qty=m.qty, unit_cost=row.base_cost, cost=round(row.base_cost * m.qty, 2),
         ))
     material_cost = round(sum(u.cost for u in uses), 2)
-    total = round(material_cost + body.labour_cost + body.overhead_cost, 2)
+    services_cost = round(sum(sv.amount for sv in body.services), 2)
+    total = round(material_cost + body.labour_cost + body.overhead_cost + services_cost, 2)
     unit_cost = round(total / body.qty_produced, 4)
     batch = ProductionBatch(
         date=body.date or today_iso(),
         finished_product_id=finished.id, finished_code=finished.code,
         finished_name=finished.name, finished_unit=finished.unit,
         qty_produced=body.qty_produced, materials=uses, material_cost=material_cost,
-        labour_cost=body.labour_cost, overhead_cost=body.overhead_cost,
+        labour_cost=body.labour_cost, overhead_cost=body.overhead_cost, services=body.services, services_cost=services_cost,
         total_cost=total, unit_cost=round(unit_cost, 2), note=body.note,
     )
     # finished goods: add produced qty, base cost = moving average over stock on hand

@@ -5,6 +5,10 @@ import History from "@/pages/History";
 import Invite from "@/pages/Invite";
 import PrintBills from "@/pages/PrintBills";
 import PrintStock from "@/pages/PrintStock";
+import Assets from "@/pages/Assets";
+import Discontinued from "@/pages/Discontinued";
+import Labels from "@/pages/Labels";
+import Quotations, { QuotationView } from "@/pages/Quotations";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import Billing from "@/pages/Billing";
 import Companies from "@/pages/Companies";
@@ -55,6 +59,11 @@ export default function App() {
           <Route path="/orders/print" element={<PrintBills />} />
           <Route path="/orders/:id" element={<OrderBill />} />
           <Route path="/stock/print" element={<PrintStock />} />
+          <Route path="/labels" element={<Labels />} />
+          <Route path="/quotations" element={<Quotations />} />
+          <Route path="/quotations/:id" element={<QuotationView />} />
+          <Route path="/assets" element={<Assets />} />
+          <Route path="/discontinued" element={<Discontinued />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/daily" element={<DailyClosing />} />
           <Route path="/wallpaper-calc" element={<WallpaperCalc />} />

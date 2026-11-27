@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { DIVISION_LABELS, DIVISION_TONE, DIVISIONS } from "@/lib/divisions";
 import { money, qty } from "@/lib/format";
 import { usePnl, useSettings, useToday } from "@/lib/queries";
+import { CashFlowCard } from "@/components/CashFlowCard";
 import type { Division, PnlRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -144,6 +145,7 @@ export default function Reports() {
         </Table>
       </div>
       {rep && <p className="text-xs text-muted-foreground">Units sold in this view: <span className="font-mono">{qty(rep.totals.sold_qty)}</span></p>}
+      {today && <CashFlowCard currency={settings.currency} today={today} />}
     </div>
   );
 }

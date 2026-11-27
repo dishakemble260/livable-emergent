@@ -40,7 +40,7 @@ async def daily_closing(date: str | None = Query(None)):
     due_pending = await db.orders.count_documents({"due_date": {"$ne": "", "$lte": d}, "status": {"$ne": "delivered"}})
 
     counter = await db.sales.find({"date": d, "order_id": {"$in": [None, ""]}}, {"_id": 0, "revenue": 1}).to_list(10000)
-    expenses = await db.expenses.find({"date": d}, {"_id": 0, "amount": 1}).to_list(10000)
+    expenses = await db.expenses.find({"date": d, "kind": {"$nin": ["withdrawal", "investment", "restock"]}}, {"_id": 0, "amount": 1}).to_list(10000)
 
     return DailyClosing(
         date=d, collections=collections, collected_total=r2(sum(p.amount for p in payments)), payments=payments,

@@ -70,7 +70,17 @@ class HistoryRow(BaseModel):
 
 class BulkAction(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=2000)
-    action: Literal["archive", "restore"]
+    action: Literal["archive", "restore", "set_location"]
+    value: str = Field("", max_length=60)  # location for set_location
+
+
+class CodeAssign(BaseModel):
+    id: str
+    code: str = Field(min_length=1, max_length=40)
+
+
+class BulkCodes(BaseModel):
+    items: list[CodeAssign] = Field(min_length=1, max_length=2000)
 
 
 class BulkActionResult(BaseModel):

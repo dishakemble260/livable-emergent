@@ -118,6 +118,11 @@ async def gst_export(month: str = Query(...)):
     with pd.ExcelWriter(buf, engine="openpyxl") as xw:
         summary.to_excel(xw, index=False, sheet_name="Summary")
         invoices.to_excel(xw, index=False, sheet_name="Invoices")
+        if len(invoices):
+            invoices[invoices["Type"] == "B2B"].to_excel(xw, index=False, sheet_name="B2B (GSTR-1 4A)")
+            invoices[invoices["Type"] != "B2B"].to_excel(xw, index=False, sheet_name="B2C (GSTR-1 7)")
+        pd.DataFrame([("3.1(a) Outward taxable supplies", t.taxable, t.igst, t.cgst, t.sgst)],
+                     columns=["GSTR-3B section", "Taxable value", "IGST", "CGST", "SGST"]).to_excel(xw, index=False, sheet_name="GSTR-3B prep")
         hsn.to_excel(xw, index=False, sheet_name="HSN Summary")
     buf.seek(0)
     return StreamingResponse(

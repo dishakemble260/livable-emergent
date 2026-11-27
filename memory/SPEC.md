@@ -99,3 +99,24 @@ PRD-0006…0013 are the user's own items (tiles); never touch them.
   Print (/stock/print, /orders/print — ids passed via router state), Archive / Restore (soft flag `archived`; stock & ledgers untouched).
   APIs: POST /api/products/bulk-action, POST /api/orders/bulk-action {ids, action: archive|restore}; GET /api/products/export?ids=,
   GET /api/orders/export?ids=. Archived items are hidden from the active list and from low-stock alerts.
+
+## Round 5 — Pricing split, quotations, stock setup, assets (furniture showroom upgrade)
+- Sign-in: Emergent-managed Clerk, **email + password only** (Google removed via clerk_init sign_in=["email"]). Phone OTP NOT built (needs user's SMS provider + DLT).
+- Pricing (lib/pricing.py ⇄ frontend/src/lib/pricing.ts `priceSplit`): base cost (excl. GST) × (1 + margin% + architect%) = selling price before GST;
+  GST = product gst_pct ?? category gst ?? store default (max 40%); final price (MRP) = pre-GST + GST (rounded up if round_mrp).
+  Multiplier mode = cost × multiplier before GST, GST on top. Fixed = final incl. GST. Raw materials have no MRP.
+  StockRow adds gst_rate, selling_pre_gst, gst_amount, owner_margin_value, architect_value, loss_discount_pct, max_discount_allowed
+  (= min(product max_discount_pct, break-even)). Staff see only the owner cap; cost-derived fields masked.
+- Loss guard: sales/bills/quote-conversion below base cost → 409 "LOSS: …" unless allow_loss=true by company admin (note + history).
+- Product fields: category, subcategory, location, architect_pct, max_discount_pct, hsn, gst_pct. Division "curtains" added.
+- Settings masters: categories (with subcategories + optional margin/architect/GST defaults), units, locations, discount_categories,
+  code_template tokens {PREFIX}{CAT}{DIV}{MRPBAND}{DISC}{SERIAL}, serial_digits, label_width_mm/height_mm, default_architect_pct.
+  Main company prefix set to LDS, 3 digits (existing PRD- codes untouched).
+- Codes unique across products + assets (lib/codes.py). Bulk: /products/bulk-codes (fill LDS001→), bulk-action set_location.
+- Quotations (db.quotations, QT-0001): POST /quotations (no stock change), /convert → invoice (frozen, status converted, linked), /cancel.
+- Customer profiles (db.customers): GSTIN validated, registered flag, discount category; auto-saved from bills/quotes by phone; OrderForm autofills on phone blur.
+- Assets & catalogs (db.assets, codes {PREFIX}A0001 / {PREFIX}C0001), /lookup?code= (barcode), Discontinued page (products archived + assets discontinued), restore.
+- Barcode labels page /labels (Code128 via jsbarcode, @page = label size).
+- Expenses kind: expense | restock | withdrawal | investment (only "expense" counts in P&L/day close). GET /reports/cash-flow?month= → Profit in hand card.
+- Production batches accept services[] {category, provider, amount, paid} included in unit cost.
+- GST export adds B2B, B2C and GSTR-3B prep sheets (HSN summary existed).

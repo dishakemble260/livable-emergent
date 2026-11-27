@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { NumInput } from "@/components/NumInput";
 import { TeamCard } from "@/components/TeamCard";
 import { LogoCard } from "@/components/LogoCard";
+import { MastersCard } from "@/components/MastersCard";
 import { apiPut } from "@/lib/api";
 import { errorMessage, money } from "@/lib/format";
 import { computeMrp } from "@/lib/pricing";
@@ -39,6 +40,7 @@ export default function SettingsPage() {
           </div>
         )}
         {company?.role === "admin" && <div className="space-y-6"><LogoCard /><TeamCard /></div>}
+        {data && <MastersCard initial={data} />}
       </div>
     </div>
   );
@@ -54,7 +56,7 @@ function PricingForm({ initial }: { initial: Settings }) {
   const emailOk = !s.report_email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.report_email);
 
   const save = useMutation({
-    mutationFn: () => apiPut<Settings>("/settings", s),
+    mutationFn: () => { const c = queryClient.getQueryData<Settings>(keys.settings); return apiPut<Settings>("/settings", { ...s, ...(c ? { categories: c.categories, units: c.units, locations: c.locations, discount_categories: c.discount_categories, code_template: c.code_template, serial_digits: c.serial_digits, label_width_mm: c.label_width_mm, label_height_mm: c.label_height_mm, default_architect_pct: c.default_architect_pct } : {}) }); },
     onSuccess: async (saved) => {
       queryClient.setQueryData(keys.settings, saved);
       await invalidateStock();

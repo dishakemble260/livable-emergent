@@ -17,7 +17,7 @@ from lib.billing import get_config
 from lib.demo import ensure_demo
 from lib.migrate import migrate_to_companies
 from clerk_auth import clerk_router
-from routers import auth, billing, superadmin, bills, daily, gst, monthly, ops, orders, products, purchases, reports, sales, settings, team
+from routers import auth, billing, superadmin, bills, daily, gst, monthly, ops, orders, products, purchases, reports, sales, settings, team, sales_docs
 
 
 # Startup runs before the yield, shutdown after it. Add your own setup/teardown here.
@@ -58,6 +58,7 @@ api_router.include_router(gst.router)
 api_router.include_router(daily.router)
 api_router.include_router(purchases.router)
 api_router.include_router(team.router)
+api_router.include_router(sales_docs.router)
 
 app.include_router(clerk_router)  # /api/clerk/config and /api/__clerk/*
 # Include the router in the main app

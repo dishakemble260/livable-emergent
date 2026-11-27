@@ -8,7 +8,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from lib.auth import require_auth, require_perm
+from lib.auth import current_member, require_auth, require_perm
 from lib.dates import today_iso
 from lib.db import db
 from lib.store import get_row, get_settings
@@ -26,7 +26,8 @@ from models.product import OkResult
 from models.sale import SaleCreate
 from models.team import BulkAction, BulkActionResult
 from routers.ops import create_service
-from routers.sales import create_sale
+from routers.sales import check_loss, create_sale
+from models.sales_docs import GSTIN_RE
 
 router = APIRouter(tags=["orders"], dependencies=[Depends(require_auth)])
 r2 = lambda v: round(v + 0.0, 2)  # noqa: E731
@@ -138,10 +139,61 @@ async def get_order(order_id: str):
     return Order(**doc)
 
 
+async def price_preview(body: OrderCreate, doc_no: str) -> Order:
+    """Priced lines + totals without touching stock (quotations)."""
+    s = await get_settings()
+    o = Order(bill_no=doc_no, date=body.date or today_iso(), customer_name=body.customer_name.strip(),
+              customer_phone=body.customer_phone.strip(), lines=[], goods_total=0, service_total=0, discount_total=0,
+              grand_total=0, advance_paid=0, balance=0, note=body.note, due_date=body.due_date, gst_invoice=body.gst_invoice,
+              gst_mode=body.gst_mode, igst=body.igst, customer_gstin=body.customer_gstin.strip().upper())
+    for g in body.goods:
+        row = await get_row(g.product_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="Product not found")
+        price = round(row.mrp * (1 - (g.discount_pct or 0) / 100), 2)
+        o.lines.append(OrderLine(kind="goods", ref_id=row.id, code=row.code, description=row.name, qty=g.qty, unit=row.unit,
+                                 rate=row.mrp, discount_pct=g.discount_pct or 0, discount_amount=r2((row.mrp - price) * g.qty),
+                                 amount=r2(price * g.qty), hsn=row.hsn, gst_pct=row.gst_rate))
+    for sv in body.services:
+        gross = sv.qty * sv.rate
+        disc = gross * (sv.discount_pct or 0) / 100
+        o.lines.append(OrderLine(kind="service", ref_id="", description=sv.service_type + (f" — {sv.note}" if sv.note else ""),
+                                 qty=sv.qty, unit=sv.unit, rate=sv.rate, discount_pct=sv.discount_pct or 0, discount_amount=r2(disc),
+                                 amount=r2(gross - disc), hsn=s.service_sac, gst_pct=s.service_gst_pct))
+    for ln in o.lines:
+        _apply_tax(ln, body.gst_invoice, body.gst_mode)
+    _totals(o)
+    return o
+
+
+async def save_customer_profile(name: str, phone: str, gstin: str, discount_category: str = "") -> None:
+    """GST details entered once are reused on the next bill / quotation (matched by phone)."""
+    phone = phone.strip()
+    if not phone:
+        return
+    upd: dict = {"name": name.strip()}
+    if gstin:
+        upd.update(gstin=gstin, registered=True)
+    if discount_category:
+        upd["discount_category"] = discount_category
+    if await db.customers.find_one({"phone": phone}):
+        await db.customers.update_one({"phone": phone}, {"$set": upd})
+    else:
+        from models.sales_docs import CustomerProfile
+        await db.customers.insert_one(CustomerProfile(**{"phone": phone, **upd}).model_dump())
+
+
 @router.post("/orders", response_model=Order)
-async def create_order(body: OrderCreate):
+async def create_order_route(body: OrderCreate, member: dict = Depends(current_member)):
+    return await create_order(body, member)
+
+
+async def create_order(body: OrderCreate, member: dict | None = None) -> Order:
     if not body.goods and not body.services:
         raise HTTPException(status_code=400, detail="Add at least one item or service to the bill")
+    gstin = body.customer_gstin.strip().upper()
+    if gstin and not GSTIN_RE.match(gstin):
+        raise HTTPException(status_code=422, detail="Customer GSTIN looks wrong — 15 characters like 29ABCDE1234F1Z5")
     need: dict[str, float] = defaultdict(float)
     for g in body.goods:
         need[g.product_id] += g.qty
@@ -149,8 +201,13 @@ async def create_order(body: OrderCreate):
         row = await get_row(pid)
         if not row:
             raise HTTPException(status_code=404, detail="Product not found")
+        if row.archived:
+            raise HTTPException(status_code=400, detail=f"{row.code} is discontinued — restore it before selling")
         if q > row.closing_qty + 1e-9:
             raise HTTPException(status_code=400, detail=f"Only {row.closing_qty:g} {row.unit} of {row.code} in stock")
+    for g in body.goods:
+        row = await get_row(g.product_id)
+        check_loss(row, round(row.mrp * (1 - (g.discount_pct or 0) / 100), 2), body.allow_loss, member)
 
     s = await get_settings()
     bill_no = await _next_bill_no()
@@ -161,11 +218,11 @@ async def create_order(body: OrderCreate):
                   due_date=body.due_date, gst_invoice=body.gst_invoice, gst_mode=body.gst_mode,
                   igst=body.igst, customer_gstin=body.customer_gstin.strip().upper())
     for g in body.goods:
-        sale = await create_sale(SaleCreate(product_id=g.product_id, qty=g.qty, date=date,
-                                            discount_pct=g.discount_pct, note=f"{bill_no} · {order.customer_name}"))
+        sale = await create_sale(SaleCreate(product_id=g.product_id, qty=g.qty, date=date, discount_pct=g.discount_pct,
+                                            note=f"{bill_no} · {order.customer_name}", allow_loss=body.allow_loss), member)
         await db.sales.update_one({"id": sale.id}, {"$set": {"order_id": order.id}})
         row = await get_row(g.product_id)
-        rate = (row.gst_pct if row and row.gst_pct is not None else s.default_gst_pct)
+        rate = row.gst_rate if row else s.default_gst_pct
         order.lines.append(OrderLine(kind="goods", ref_id=sale.id, code=sale.product_code, description=sale.product_name,
                                      qty=sale.qty, unit=row.unit if row else "pcs", rate=sale.mrp, discount_pct=sale.discount_pct,
                                      discount_amount=sale.discount_amount, amount=sale.revenue,
@@ -183,6 +240,7 @@ async def create_order(body: OrderCreate):
         order.payments.append(Payment(date=date, amount=body.advance_paid, note="Advance", mode=body.advance_mode))
     _totals(order)
     await db.orders.insert_one(order.model_dump())
+    await save_customer_profile(order.customer_name, order.customer_phone, order.customer_gstin, body.discount_category)
     return order
 
 

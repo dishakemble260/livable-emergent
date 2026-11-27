@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Plus, Save, X } from "lucide-react";
+import { FileSignature, Plus, Save, ShieldAlert, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -10,11 +11,11 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NumInput } from "@/components/NumInput";
 import { PaymentModeSelect } from "@/components/PaymentModeSelect";
-import { apiPost } from "@/lib/api";
+import { ApiError, apiGet, apiPost } from "@/lib/api";
 import { DIVISION_LABELS, DIVISIONS, UNITS } from "@/lib/divisions";
 import { errorMessage, money, qty as fmtQty } from "@/lib/format";
-import { invalidateStock, useProducts, useSettings, useToday } from "@/lib/queries";
-import type { Order, OrderGoodsIn, PaymentMode, OrderPrefill, OrderServiceIn, ServiceDivision } from "@/lib/types";
+import { invalidateStock, useCurrentCompany, useProducts, useSettings, useToday } from "@/lib/queries";
+import type { CustomerProfile, Order, OrderGoodsIn, PaymentMode, OrderPrefill, OrderServiceIn, Quotation, ServiceDivision } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 let k = 0;
@@ -30,7 +31,14 @@ export default function OrderForm() {
   const { settings } = useSettings();
   const products = useProducts();
   const today = useToday().data?.date ?? "";
-  const all = products.data && !products.isError ? products.data : [];
+  const all = (products.data && !products.isError ? products.data : []).filter((p) => !p.archived);
+  const { company } = useCurrentCompany();
+  const isAdmin = company?.role === "admin";
+  const profiles = useQuery({ queryKey: ["customer-profiles"], queryFn: () => apiGet<CustomerProfile[]>("/customer-profiles") });
+  const [profile, setProfile] = useState<CustomerProfile | null>(null);
+  const [discCat, setDiscCat] = useState("");
+  const [lossConfirm, setLossConfirm] = useState<string | null>(null);
+  const [validTill, setValidTill] = useState("");
   const [customer, setCustomer] = useState("");
   const [phone, setPhone] = useState("");
   const [date, setDate] = useState("");
@@ -50,8 +58,25 @@ export default function OrderForm() {
     const p = all.find((x) => x.id === g.product_id);
     const gross = (p?.mrp ?? 0) * g.qty;
     const disc = (gross * g.discount_pct) / 100;
-    return { p, gross, disc, amount: gross - disc };
+    const over = !!p && g.discount_pct > 0 && (p.max_discount_allowed > 0 || isAdmin) && g.discount_pct > p.max_discount_allowed + 1e-9;
+    const loss = !!p && isAdmin && p.base_cost > 0 && g.discount_pct > p.loss_discount_pct + 1e-9;
+    return { p, gross, disc, amount: gross - disc, over, loss };
   });
+  const findProfile = (ph: string) => {
+    const digits = ph.replace(/\D/g, "");
+    const hit = digits.length >= 10 ? (profiles.data ?? []).find((c) => c.phone.replace(/\D/g, "").endsWith(digits.slice(-10))) : undefined;
+    setProfile(hit ?? null);
+    if (!hit) return;
+    if (!customer.trim()) setCustomer(hit.name);
+    if (hit.registered && hit.gstin) setGst((g) => ({ ...g, on: true, gstin: hit.gstin }));
+    if (hit.discount_category) applyDiscCat(hit.discount_category);
+    toast.success(`${hit.name} found${hit.registered ? ` · GST registered ${hit.gstin}` : " · not GST registered"}`);
+  };
+  const applyDiscCat = (name: string) => {
+    setDiscCat(name);
+    const pct = settings.discount_categories?.find((d) => d.name === name)?.pct ?? 0;
+    setGoods((ls) => ls.map((l) => ({ ...l, discount_pct: pct })));
+  };
   const svcCalc = services.map((s) => {
     const gross = s.qty * s.rate;
     const disc = (gross * s.discount_pct) / 100;
@@ -62,9 +87,7 @@ export default function OrderForm() {
   const discTotal = goodsCalc.reduce((a, c) => a + c.disc, 0) + svcCalc.reduce((a, c) => a + c.disc, 0);
   const grand = goodsTotal + svcTotal;
 
-  const save = useMutation({
-    mutationFn: () =>
-      apiPost<Order>("/orders", {
+  const payload = (allowLoss: boolean) => ({
         customer_name: customer,
         customer_phone: phone,
         date: date || today || null,
@@ -80,13 +103,29 @@ export default function OrderForm() {
         gst_mode: gst.mode,
         igst: gst.igst,
         customer_gstin: gst.gstin,
-      }),
+        discount_category: discCat,
+        allow_loss: allowLoss,
+      });
+  const quote = useMutation({
+    mutationFn: () => apiPost<Quotation>("/quotations", { ...payload(false), advance_paid: 0, valid_till: validTill }),
+    onSuccess: (q) => {
+      toast.success(`Quotation ${q.quote_no} saved — stock not touched`);
+      navigate(`/quotations/${q.id}`);
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const save = useMutation({
+    mutationFn: (allowLoss: boolean) => apiPost<Order>("/orders", payload(allowLoss)),
     onSuccess: async (o) => {
       toast.success(`Bill ${o.bill_no} saved — stock updated`);
       await invalidateStock();
       navigate(`/orders/${o.id}`);
     },
-    onError: (e) => toast.error(errorMessage(e)),
+    onError: (e) => {
+      const msg = errorMessage(e);
+      if (e instanceof ApiError && e.status === 409 && msg.startsWith("LOSS") && isAdmin) setLossConfirm(msg);
+      else toast.error(msg);
+    },
   });
 
   const submit = (e: React.FormEvent) => {
@@ -95,7 +134,10 @@ export default function OrderForm() {
     const over = goodsCalc.find((c, i) => c.p && goods[i].qty > c.p.closing_qty);
     if (over?.p) return void toast.error(`Only ${fmtQty(over.p.closing_qty)} ${over.p.unit} of ${over.p.code} in stock`);
     if (grand <= 0) return void toast.error("Add at least one item or service with a price");
-    save.mutate();
+    if (gst.on && profile?.registered && !gst.gstin.trim()) return void toast.error("This customer is GST registered — enter the GSTIN");
+    const loss = goodsCalc.find((c) => c.loss);
+    if (loss?.p) return void setLossConfirm(`${loss.p.code} would sell below its base cost (break-even ${loss.p.loss_discount_pct}% discount).`);
+    save.mutate(false);
   };
 
   return (
@@ -112,7 +154,8 @@ export default function OrderForm() {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="of-phone">WhatsApp / phone</Label>
-          <Input id="of-phone" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" data-testid="order-phone-input" />
+          <Input id="of-phone" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={() => findProfile(phone)} placeholder="10-digit mobile" data-testid="order-phone-input" />
+          {profile && <p className="text-[11px] text-sky-300" data-testid="order-customer-profile">{profile.registered ? `GST registered · ${profile.gstin}` : "Saved customer · not GST registered"}</p>}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="of-date">Date</Label>
@@ -125,6 +168,16 @@ export default function OrderForm() {
         <div className="space-y-1.5">
           <Label htmlFor="of-due">Ready-by date (optional)</Label>
           <Input id="of-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} data-testid="order-due-date-input" />
+        </div>
+        <div className="space-y-1.5">
+          <Label>Customer type (discount)</Label>
+          <Select value={discCat || "__none"} onValueChange={(v: string) => (v === "__none" ? setDiscCat("") : applyDiscCat(v))}>
+            <SelectTrigger className="w-full" data-testid="order-discount-category"><SelectValue>{(v) => (v === "__none" ? "No category" : String(v))}</SelectValue></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none">No category</SelectItem>
+              {(settings.discount_categories ?? []).map((d) => <SelectItem key={d.name} value={d.name} data-testid={`order-discount-category-${d.name}`}>{d.name} · {d.pct}%</SelectItem>)}
+            </SelectContent>
+          </Select>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:col-span-2 lg:col-span-3" data-testid="order-gst-controls">
           <label className="flex items-center gap-2 text-sm">
@@ -144,7 +197,8 @@ export default function OrderForm() {
                 <Checkbox checked={gst.igst} onCheckedChange={(c) => setGst((g) => ({ ...g, igst: c === true }))} data-testid="order-igst-checkbox" />
                 IGST (out of state)
               </label>
-              <Input value={gst.gstin} onChange={(e) => setGst((g) => ({ ...g, gstin: e.target.value }))} placeholder="Customer GSTIN (optional)" className="h-8 w-[220px] font-mono text-xs" data-testid="order-customer-gstin-input" />
+              <Input value={gst.gstin} onChange={(e) => setGst((g) => ({ ...g, gstin: e.target.value.toUpperCase() }))} placeholder={profile?.registered ? "GSTIN (required)" : "GSTIN — leave empty if unregistered (B2C)"} className="h-8 w-[260px] font-mono text-xs" data-testid="order-customer-gstin-input" />
+              <span className="text-[11px] text-muted-foreground" data-testid="order-gst-type">{gst.gstin.trim() ? "B2B tax invoice" : "B2C (unregistered customer)"}</span>
             </>
           )}
         </div>
@@ -171,10 +225,18 @@ export default function OrderForm() {
               </Select>
               <NumInput value={g.qty} onChange={(v) => setG(g.key, { qty: v ?? 0 })} className={cn("w-[90px]", over && "border-red-500")} aria-label="Quantity" data-testid={`order-goods-qty-${i}`} />
               <span className="w-10 text-xs text-muted-foreground">{c.p?.unit ?? ""}</span>
-              <NumInput value={g.discount_pct} onChange={(v) => setG(g.key, { discount_pct: v ?? 0 })} className="w-[80px]" aria-label="Discount %" placeholder="Disc %" data-testid={`order-goods-discount-${i}`} />
+              <NumInput value={g.discount_pct} onChange={(v) => setG(g.key, { discount_pct: v ?? 0 })} className={cn("w-[80px]", c.loss ? "border-red-500" : c.over && "border-amber-500")} aria-label="Discount %" placeholder="Disc %" data-testid={`order-goods-discount-${i}`} />
               <span className="text-xs text-muted-foreground">% off</span>
               <span className="w-28 text-right font-mono text-sm tabular-nums" data-testid={`order-goods-amount-${i}`}>{m(c.amount)}</span>
               <Button type="button" size="icon-sm" variant="ghost" onClick={() => setGoods((ls) => ls.filter((l) => l.key !== g.key))} data-testid={`order-goods-remove-${i}`}><X className="size-4" /></Button>
+              {c.p && (
+                <div className="basis-full pl-1 text-[11px] text-muted-foreground" data-testid={`order-goods-split-${i}`}>
+                  HSN {c.p.hsn || "—"} · {m(c.p.selling_pre_gst)} + GST {c.p.gst_rate}% = {m(c.p.mrp)}
+                  {isAdmin && <> · margin {m(c.p.owner_margin_value)} · architect {m(c.p.architect_value)}</>}
+                  {c.p.max_discount_allowed > 0 && <> · max discount {c.p.max_discount_allowed}%{g.discount_pct > 0 && g.discount_pct <= c.p.max_discount_allowed ? ` (${Math.round((c.p.max_discount_allowed - g.discount_pct) * 100) / 100}% left)` : ""}</>}
+                  {c.loss ? <span className="ml-2 text-red-400" data-testid={`order-goods-loss-${i}`}>below cost!</span> : c.over ? <span className="ml-2 text-amber-300" data-testid={`order-goods-over-${i}`}>above allowed discount</span> : null}
+                </div>
+              )}
             </div>
           );
         })}
@@ -225,11 +287,33 @@ export default function OrderForm() {
               <PaymentModeSelect value={advanceMode} onChange={setAdvanceMode} testid="order-advance-mode" />
             </div>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="of-valid">Quote valid till</Label>
+            <Input id="of-valid" type="date" value={validTill} onChange={(e) => setValidTill(e.target.value)} className="w-[150px]" data-testid="order-valid-till-input" />
+          </div>
+          <Button type="button" size="lg" variant="secondary" disabled={quote.isPending} onClick={() => { if (!customer.trim()) return void toast.error("Enter the customer's name"); if (grand <= 0) return void toast.error("Add at least one item or service with a price"); quote.mutate(); }} data-testid="order-save-quote-button">
+            <FileSignature className="size-4" /> Save as quotation
+          </Button>
           <Button type="submit" size="lg" disabled={save.isPending} data-testid="order-save-button">
-            <Save className="size-4" /> {save.isPending ? "Saving…" : "Save bill"}
+            <Save className="size-4" /> {save.isPending ? "Saving…" : "Save invoice"}
           </Button>
         </div>
       </div>
+      {lossConfirm && (
+        <Dialog open onOpenChange={(o) => !o && setLossConfirm(null)}>
+          <DialogContent data-testid="loss-confirm-dialog">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2"><ShieldAlert className="size-5 text-red-400" /> Selling below cost</DialogTitle>
+              <DialogDescription>{lossConfirm.replace(/^LOSS: /, "")}</DialogDescription>
+            </DialogHeader>
+            <p className="text-sm text-muted-foreground">{isAdmin ? "As owner/admin you can approve this loss. Your approval is saved in the change history." : "Only the owner/admin can approve a sale below cost. Reduce the discount."}</p>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setLossConfirm(null)} data-testid="loss-cancel-button">Change discount</Button>
+              {isAdmin && <Button variant="destructive" onClick={() => { setLossConfirm(null); save.mutate(true); }} data-testid="loss-approve-button">Approve loss and save</Button>}
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </form>
   );
 }
