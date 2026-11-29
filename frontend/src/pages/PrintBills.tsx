@@ -60,6 +60,8 @@ export default function PrintBills() {
             <div className="flex justify-between text-slate-600"><span>Paid</span><span className="font-mono">{m(o.paid_total)}</span></div>
             <div className="flex justify-between font-medium"><span>Balance</span><span className="font-mono">{m(o.balance)}</span></div>
           </div>
+          {company?.signature && <div className="mt-8 flex justify-end"><div className="text-center text-xs text-slate-600"><img src={company.signature} alt="" className="ml-auto max-h-14 max-w-40 object-contain" data-testid="print-bill-signature" /><div className="mt-1 border-t border-slate-300 pt-1">Authorised signatory · {settings.shop_name}</div></div></div>}
+
         </article>
       ))}
     </div>

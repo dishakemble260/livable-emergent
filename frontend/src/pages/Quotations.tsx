@@ -154,6 +154,8 @@ export function QuotationView() {
             {o.gst_invoice && <div className="flex justify-between"><span>GST</span><span className="font-mono">{m(o.tax_total)}</span></div>}
             <div className="flex justify-between border-t border-slate-300 pt-1 font-semibold"><span>Total</span><span className="font-mono" data-testid="quote-total">{m(o.grand_total)}</span></div>
           </div>
+          {company?.signature && <div className="mt-8 flex justify-end"><div className="text-center text-xs text-slate-600"><img src={company.signature} alt="" className="ml-auto max-h-14 max-w-40 object-contain" data-testid="quote-signature" /><div className="mt-1 border-t border-slate-300 pt-1">Authorised signatory · {settings.shop_name}</div></div></div>}
+
         </article>
       )}
     </div>

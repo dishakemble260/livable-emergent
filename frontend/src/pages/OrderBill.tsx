@@ -226,6 +226,8 @@ export default function OrderBill() {
             <div className="flex justify-between font-medium"><dt>Balance due</dt><dd className="font-mono" data-testid="bill-balance">{m(o.balance)}</dd></div>
           </dl>
           {o.note && <p className="mt-6 text-sm text-slate-600">Note: {o.note}</p>}
+          {company?.signature && <div className="mt-8 flex justify-end"><div className="text-center text-xs text-slate-600"><img src={company.signature} alt="" className="ml-auto max-h-14 max-w-40 object-contain" data-testid="bill-signature" /><div className="mt-1 border-t border-slate-300 pt-1">Authorised signatory · {settings.shop_name}</div></div></div>}
+
           <p className="mt-10 text-center text-xs text-slate-400">Thank you for shopping with {settings.shop_name}</p>
         </article>
       )}

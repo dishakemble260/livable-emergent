@@ -28,40 +28,49 @@ function resize(file: File): Promise<string> {
 }
 
 export function LogoCard() {
+  return <ImageCard kind="logo" />;
+}
+
+export function SignatureCard() {
+  return <ImageCard kind="signature" />;
+}
+
+function ImageCard({ kind }: { kind: "logo" | "signature" }) {
   const { company } = useCurrentCompany();
   const input = useRef<HTMLInputElement>(null);
   const done = async () => queryClient.invalidateQueries({ queryKey: ["companies"] });
   const upload = useMutation({
-    mutationFn: async (f: File) => apiPut<CompanyOut>("/company/logo", { data_url: await resize(f) }),
+    mutationFn: async (f: File) => apiPut<CompanyOut>(`/company/${kind}`, { data_url: await resize(f) }),
     onSuccess: async () => {
-      toast.success("Logo saved — it now prints on your bills");
+      toast.success(kind === "logo" ? "Logo saved — it now prints on your bills" : "Signature saved — it prints on invoices and quotations");
       await done();
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
   const remove = useMutation({
-    mutationFn: () => apiDelete<CompanyOut>("/company/logo"),
+    mutationFn: () => apiDelete<CompanyOut>(`/company/${kind}`),
     onSuccess: async () => {
-      toast.success("Logo removed");
+      toast.success(kind === "logo" ? "Logo removed" : "Signature removed");
       await done();
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  const img = kind === "logo" ? company?.logo : company?.signature;
   return (
-    <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card p-5" data-testid="logo-card">
+    <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card p-5" data-testid={`${kind}-card`}>
       <div className="grid size-16 place-items-center overflow-hidden rounded-lg border border-border bg-white">
-        {company?.logo ? <img src={company.logo} alt="Company logo" className="max-h-full max-w-full object-contain" data-testid="logo-preview" /> : <ImagePlus className="size-6 text-slate-400" />}
+        {img ? <img src={img} alt={kind} className="max-h-full max-w-full object-contain" data-testid={`${kind}-preview`} /> : <ImagePlus className="size-6 text-slate-400" />}
       </div>
       <div className="flex-1">
-        <p className="font-medium">Company logo</p>
-        <p className="text-xs text-muted-foreground">Shown on bills, tax invoices and the company switcher. PNG or JPG; it's resized automatically.</p>
+        <p className="font-medium">{kind === "logo" ? "Company logo" : "Authorised signature"}</p>
+        <p className="text-xs text-muted-foreground">{kind === "logo" ? "Shown on bills, tax invoices and the company switcher. PNG or JPG; it's resized automatically." : "Scan or photograph your signature on white paper; it prints above 'Authorised signatory'."}</p>
       </div>
-      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" data-testid="logo-file-input"
+      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" data-testid={`${kind}-file-input`}
         onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ""; }} />
-      <Button variant="secondary" onClick={() => input.current?.click()} disabled={upload.isPending} data-testid="logo-upload-button">
-        <ImagePlus className="size-4" /> {company?.logo ? "Change" : "Upload"}
+      <Button variant="secondary" onClick={() => input.current?.click()} disabled={upload.isPending} data-testid={`${kind}-upload-button`}>
+        <ImagePlus className="size-4" /> {img ? "Change" : "Upload"}
       </Button>
-      {company?.logo && <Button variant="ghost" size="icon" onClick={() => remove.mutate()} disabled={remove.isPending} data-testid="logo-remove-button" aria-label="Remove logo"><Trash2 className="size-4" /></Button>}
+      {img && <Button variant="ghost" size="icon" onClick={() => remove.mutate()} disabled={remove.isPending} data-testid={`${kind}-remove-button`} aria-label="Remove"><Trash2 className="size-4" /></Button>}
     </div>
   );
 }

@@ -46,7 +46,7 @@ async def my_companies(user: dict = Depends(current_user)):
             continue
         role = "admin" if is_mine else roles[c["id"]]
         out.append(CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role=role,
-                              perms=effective_perms(role, None if is_mine else mems[c["id"]].get("perms")), is_mine=is_mine, archived=bool(c.get("archived")), created_at=c.get("created_at", ""), logo=c.get("logo", ""),
+                              perms=effective_perms(role, None if is_mine else mems[c["id"]].get("perms")), is_mine=is_mine, archived=bool(c.get("archived")), created_at=c.get("created_at", ""), logo=c.get("logo", ""), signature=c.get("signature", ""),
                               usable=not c.get("archived") and entitlement_active(acc)))
     demo = await db.companies.find_one({"id": DEMO_COMPANY_ID}, {"_id": 0})
     if demo:
@@ -166,6 +166,20 @@ async def set_logo(body: LogoIn, member: dict = Depends(require_owner)):
     return (await _company_out(member))
 
 
+@router.put("/company/signature", response_model=CompanyOut)
+async def set_signature(body: LogoIn, member: dict = Depends(require_owner)):
+    await db.companies.update_one({"id": member["company_id"]}, {"$set": {"signature": body.data_url}})
+    await audit(member, "company.signature", "company", member["company_id"], "signature updated", member["account_id"])
+    return await _company_out(member)
+
+
+@router.delete("/company/signature", response_model=CompanyOut)
+async def remove_signature(member: dict = Depends(require_owner)):
+    await db.companies.update_one({"id": member["company_id"]}, {"$set": {"signature": ""}})
+    await audit(member, "company.signature", "company", member["company_id"], "signature removed", member["account_id"])
+    return await _company_out(member)
+
+
 @router.delete("/company/logo", response_model=CompanyOut)
 async def remove_logo(member: dict = Depends(require_owner)):
     await db.companies.update_one({"id": member["company_id"]}, {"$set": {"logo": ""}})
@@ -175,7 +189,7 @@ async def remove_logo(member: dict = Depends(require_owner)):
 async def _company_out(member: dict) -> CompanyOut:
     c = await db.companies.find_one({"id": member["company_id"]}, {"_id": 0})
     return CompanyOut(id=c["id"], name=c["name"], account_id=c["account_id"], role=member["role"], perms=member["perms"], is_mine=True, usable=True,
-                      logo=c.get("logo", ""), created_at=c.get("created_at", ""))
+                      logo=c.get("logo", ""), signature=c.get("signature", ""), created_at=c.get("created_at", ""))
 
 
 _ = current_member  # re-exported dependency used by other routers

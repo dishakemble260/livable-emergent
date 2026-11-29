@@ -6,7 +6,7 @@ from lib.auth import require_perm
 from lib.dates import today_iso
 from lib.db import db
 from models.product import OkResult
-from models.purchase import PurchaseLine, PurchaseOrder, PurchaseOrderCreate, SupplierInfo
+from models.purchase import PurchaseLine, PurchaseOrder, PurchaseOrderCreate, SupplierInfo, ReceiveIn, SupplierBill
 
 router = APIRouter(tags=["purchases"], dependencies=[Depends(require_perm("purchases"))])
 r2 = lambda v: round(v + 0.0, 2)  # noqa: E731
@@ -74,26 +74,67 @@ async def create_po(body: PurchaseOrderCreate):
 
 
 @router.post("/purchase-orders/{po_id}/receive", response_model=PurchaseOrder)
-async def receive_po(po_id: str):
-    """Goods arrived: add each line's qty to stock and update the product's base cost to the ordered rate."""
+async def receive_po(po_id: str, body: ReceiveIn | None = None):
+    """Goods arrived (all or part): add the received qty to stock, set base cost to the ordered rate, match the supplier bill.
+    Creating a PO never touches stock — only receiving does."""
+    body = body or ReceiveIn()
     po = await _get(po_id)
-    if po.status == "received":
-        raise HTTPException(status_code=409, detail=f"{po.po_no} is already received")
+    if po.status in ("received", "cancelled"):
+        raise HTTPException(status_code=409, detail=f"{po.po_no} is already {po.status}")
+    bill_no = body.supplier_bill_no.strip()
+    if bill_no:
+        dup = await db.purchase_orders.find_one({"supplier": po.supplier, "supplier_bills.bill_no": bill_no}, {"po_no": 1})
+        if dup:
+            raise HTTPException(status_code=409, detail=f"Supplier bill {bill_no} is already entered on {dup['po_no']}")
+    want = {ln.product_id: ln.qty for ln in body.lines}
+    plan = []
     for ln in po.lines:
-        update: dict = {"$inc": {"in_qty": ln.qty}}
+        left = round(ln.qty - ln.received_qty, 4)
+        q = left if not body.lines else want.get(ln.product_id, 0)
+        if q > left + 1e-9:
+            raise HTTPException(status_code=400, detail=f"{ln.code}: only {left:g} {ln.unit} still pending")
+        plan.append((ln, q))
+    if not any(q > 0 for _, q in plan):
+        raise HTTPException(status_code=400, detail="Enter the quantity received for at least one item")
+    # claim the PO so two clicks can't add the same goods twice
+    claimed = await db.purchase_orders.find_one_and_update({"id": po_id, "status": po.status, "lines": [l.model_dump() for l in po.lines]},
+                                                           {"$set": {"status": "receiving"}})
+    if not claimed:
+        raise HTTPException(status_code=409, detail="This order changed meanwhile — refresh and try again")
+    for ln, q in plan:
+        if q <= 0:
+            continue
+        update: dict = {"$inc": {"in_qty": q}}
         if ln.rate > 0:
             update["$set"] = {"base_cost": ln.rate}
         await db.products.update_one({"id": ln.product_id}, update)
-    po.status, po.received_on = "received", today_iso()
-    await db.purchase_orders.update_one({"id": po_id}, {"$set": {"status": po.status, "received_on": po.received_on}})
+        ln.received_qty = round(ln.received_qty + q, 4)
+    done = all(ln.received_qty >= ln.qty - 1e-9 for ln in po.lines)
+    po.status, po.received_on = ("received" if done else "partial"), today_iso()
+    if bill_no:
+        po.supplier_bills.append(SupplierBill(bill_no=bill_no, date=body.supplier_bill_date, amount=body.bill_amount, received_on=po.received_on))
+    await db.purchase_orders.update_one({"id": po_id}, {"$set": {"status": po.status, "received_on": po.received_on,
+                                                                 "lines": [l.model_dump() for l in po.lines],
+                                                                 "supplier_bills": [b.model_dump() for b in po.supplier_bills]}})
+    return po
+
+
+@router.post("/purchase-orders/{po_id}/cancel", response_model=PurchaseOrder)
+async def cancel_po(po_id: str):
+    """Supplier won't deliver the rest. Goods already received stay in stock."""
+    po = await _get(po_id)
+    if po.status not in ("sent", "partial"):
+        raise HTTPException(status_code=409, detail=f"{po.po_no} is {po.status}")
+    await db.purchase_orders.update_one({"id": po_id, "status": po.status}, {"$set": {"status": "cancelled"}})
+    po.status = "cancelled"
     return po
 
 
 @router.delete("/purchase-orders/{po_id}", response_model=OkResult)
 async def delete_po(po_id: str):
     po = await _get(po_id)
-    if po.status == "received":
-        raise HTTPException(status_code=409, detail="A received order already added stock — it can't be deleted")
+    if po.status != "sent" or any(ln.received_qty for ln in po.lines):
+        raise HTTPException(status_code=409, detail="Goods were received on this order — cancel it instead of deleting")
     await db.purchase_orders.delete_one({"id": po_id})
     return OkResult(ok=True)
 

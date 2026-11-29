@@ -120,3 +120,11 @@ PRD-0006…0013 are the user's own items (tiles); never touch them.
 - Expenses kind: expense | restock | withdrawal | investment (only "expense" counts in P&L/day close). GET /reports/cash-flow?month= → Profit in hand card.
 - Production batches accept services[] {category, provider, amount, paid} included in unit cost.
 - GST export adds B2B, B2C and GSTR-3B prep sheets (HSN summary existed).
+
+## Round 6 — Purchase receiving, signature, customer drilldown
+- Purchase orders: status sent(ordered) | partial | received | cancelled; lines.received_qty; supplier_bills[{bill_no,date,amount,received_on}].
+  POST /purchase-orders/{id}/receive {lines[{product_id,qty}] (empty = all pending), supplier_bill_no, supplier_bill_date, bill_amount}
+  → adds only received qty to stock, sets base cost to PO rate; duplicate supplier bill no. per supplier → 409; over-receipt → 400.
+  POST /purchase-orders/{id}/cancel (received goods stay). Delete only when nothing received. Creating a PO never touches stock.
+- Company signature: PUT/DELETE /api/company/signature (admin, data URL) → CompanyOut.signature; printed on invoice, bulk bill print, quotation.
+- Customers page: ?q= prefilter + auto-open; detail tabs Invoices / Quotations / Payments. Daily closing has "Outstanding customer balances" linking there.

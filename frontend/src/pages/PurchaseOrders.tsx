@@ -15,7 +15,7 @@ import { apiDelete, apiPost } from "@/lib/api";
 import { DIVISION_LABELS } from "@/lib/divisions";
 import { errorMessage, money, qty } from "@/lib/format";
 import { invalidateStock, useProducts, usePurchaseOrders, useSettings, useSuppliers } from "@/lib/queries";
-import type { OkResult, PurchaseOrder, PurchaseOrderCreate, Settings, StockRow } from "@/lib/types";
+import type { OkResult, PurchaseOrder, PurchaseOrderCreate, Settings, StockRow , ReceiveIn } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { waPhone } from "@/pages/OrderBill";
 
@@ -62,7 +62,15 @@ export default function PurchaseOrders() {
   const phoneFor = (name: string) => supplierList.find((s) => s.name.toLowerCase() === name.trim().toLowerCase())?.phone ?? "";
 
   // products already on an open (not yet received) order
-  const onOrder = new Set(list.filter((p) => p.status === "sent").flatMap((p) => p.lines.map((l) => l.product_id)));
+  const onOrder = new Set(list.filter((p) => p.status === "sent" || p.status === "partial").flatMap((p) => p.lines.map((l) => l.product_id)));
+  const cancelPo = useMutation({
+    mutationFn: (po: PurchaseOrder) => apiPost<PurchaseOrder>(`/purchase-orders/${po.id}/cancel`),
+    onSuccess: async (po) => {
+      toast.success(`${po.po_no} cancelled — goods already received stay in stock`);
+      await invalidateStock();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   const low = rows.filter((r) => r.low_stock);
   const groups = new Map<string, StockRow[]>();
   for (const r of low) {
@@ -76,9 +84,9 @@ export default function PurchaseOrders() {
   };
 
   const receive = useMutation({
-    mutationFn: (po: PurchaseOrder) => apiPost<PurchaseOrder>(`/purchase-orders/${po.id}/receive`),
+    mutationFn: ({ po, body }: { po: PurchaseOrder; body: ReceiveIn }) => apiPost<PurchaseOrder>(`/purchase-orders/${po.id}/receive`, body),
     onSuccess: async (po) => {
-      toast.success(`${po.po_no} received — stock added`);
+      toast.success(po.status === "partial" ? `${po.po_no} partly received — rest still on order` : `${po.po_no} received — stock added`);
       setReceiveId(null);
       await invalidateStock();
     },
@@ -176,24 +184,28 @@ export default function PurchaseOrders() {
                   </TableCell>
                   <TableCell className={num}>{m(po.total)}</TableCell>
                   <TableCell data-testid={`po-status-${po.po_no}`}>
-                    <span className={cn("rounded border px-1.5 py-0.5 text-xs", po.status === "received" ? "border-emerald-500/40 text-emerald-300" : "border-amber-500/40 text-amber-300")}>
-                      {po.status === "received" ? `received ${po.received_on}` : "sent"}
+                    <span className={cn("rounded border px-1.5 py-0.5 text-xs", po.status === "received" ? "border-emerald-500/40 text-emerald-300" : po.status === "cancelled" ? "border-border text-muted-foreground" : po.status === "partial" ? "border-sky-500/40 text-sky-300" : "border-amber-500/40 text-amber-300")}>
+                      {po.status === "received" ? `received ${po.received_on}` : po.status === "partial" ? "partly received" : po.status === "sent" ? "ordered" : "cancelled"}
                     </span>
+                    {po.supplier_bills?.length > 0 && <div className="mt-1 font-mono text-[10px] text-muted-foreground" data-testid={`po-bills-${po.po_no}`}>bill {po.supplier_bills.map((b) => b.bill_no).join(", ")}</div>}
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
                       <a href={poWhatsappLink(po, settings)} target="_blank" rel="noreferrer" className={buttonVariants({ size: "xs", variant: "secondary" })} data-testid={`po-whatsapp-${po.po_no}`}>
                         <MessageCircle className="size-3.5" /> WhatsApp
                       </a>
-                      {po.status === "sent" && (
+                      {(po.status === "sent" || po.status === "partial") && (
                         <>
                           <Button size="xs" variant="secondary" onClick={() => setReceiveId(po)} data-testid={`po-receive-${po.po_no}`}>
-                            <PackageCheck className="size-3.5" /> Received
+                            <PackageCheck className="size-3.5" /> Receive
                           </Button>
-                          <Button size="icon-xs" variant="ghost" onClick={() => setDeleteId(po)} data-testid={`po-delete-${po.po_no}`} aria-label="Delete">
-                            <Trash2 className="size-3.5" />
-                          </Button>
+                          <Button size="xs" variant="ghost" onClick={() => cancelPo.mutate(po)} disabled={cancelPo.isPending} data-testid={`po-cancel-${po.po_no}`}>Cancel</Button>
                         </>
+                      )}
+                      {po.status === "sent" && (
+                        <Button size="icon-xs" variant="ghost" onClick={() => setDeleteId(po)} data-testid={`po-delete-${po.po_no}`} aria-label="Delete">
+                          <Trash2 className="size-3.5" />
+                        </Button>
                       )}
                     </div>
                   </TableCell>
@@ -205,15 +217,7 @@ export default function PurchaseOrders() {
       </section>
 
       <PoDialog draft={draft} setDraft={setDraft} products={rows} settings={settings} suppliers={supplierList.map((s) => s.name)} phoneFor={phoneFor} />
-      <ConfirmDialog
-        open={!!receiveId}
-        onOpenChange={(o) => !o && setReceiveId(null)}
-        title={`Mark ${receiveId?.po_no ?? ""} received?`}
-        description="Each item's quantity is added to stock and its base cost is set to the ordered rate."
-        confirmLabel="Add to stock"
-        onConfirm={() => receiveId && receive.mutate(receiveId)}
-        pending={receive.isPending}
-      />
+      {receiveId && <ReceiveDialog po={receiveId} pending={receive.isPending} onClose={() => setReceiveId(null)} onSave={(body) => receive.mutate({ po: receiveId, body })} />}
       <ConfirmDialog
         open={!!deleteId}
         onOpenChange={(o) => !o && setDeleteId(null)}
@@ -347,6 +351,39 @@ function PoDialog({ draft, setDraft, products, settings, suppliers, phoneFor }: 
           <Button disabled={save.isPending} onClick={() => submit(true)} data-testid="po-save-send-button">
             <Send className="size-4" /> Save &amp; send on WhatsApp
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ReceiveDialog({ po, pending, onClose, onSave }: { po: PurchaseOrder; pending: boolean; onClose: () => void; onSave: (b: ReceiveIn) => void }) {
+  const [q, setQ] = useState<Record<string, number | null>>(() => Object.fromEntries(po.lines.map((l) => [l.product_id, Math.max(0, l.qty - (l.received_qty || 0))])));
+  const [bill, setBill] = useState({ no: "", date: "", amount: null as number | null });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent data-testid="po-receive-dialog">
+        <DialogHeader>
+          <DialogTitle>Receive goods · {po.po_no}</DialogTitle>
+          <DialogDescription>Enter what actually arrived. Only received quantities are added to stock; the rest stays on order.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          {po.lines.map((l) => (
+            <div key={l.product_id} className="flex items-center gap-2 text-sm">
+              <span className="min-w-0 flex-1 truncate">{l.name} <span className="text-xs text-muted-foreground">ordered {l.qty} · got {l.received_qty || 0}</span></span>
+              <NumInput value={q[l.product_id] ?? null} onChange={(v) => setQ((s) => ({ ...s, [l.product_id]: v }))} className="h-8 w-24" data-testid={`po-receive-qty-${l.code}`} />
+              <span className="w-10 text-xs text-muted-foreground">{l.unit}</span>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <Input value={bill.no} onChange={(e) => setBill({ ...bill, no: e.target.value })} placeholder="Supplier bill no." data-testid="po-receive-bill-no" />
+          <Input type="date" value={bill.date} onChange={(e) => setBill({ ...bill, date: e.target.value })} data-testid="po-receive-bill-date" />
+          <NumInput value={bill.amount} onChange={(v) => setBill({ ...bill, amount: v })} placeholder="Bill amount" data-testid="po-receive-bill-amount" />
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Close</Button>
+          <Button disabled={pending} onClick={() => onSave({ lines: po.lines.map((l) => ({ product_id: l.product_id, qty: q[l.product_id] ?? 0 })), supplier_bill_no: bill.no, supplier_bill_date: bill.date, bill_amount: bill.amount ?? 0 })} data-testid="po-receive-save">Add to stock</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

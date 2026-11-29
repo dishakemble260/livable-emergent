@@ -242,6 +242,7 @@ export interface CompanyOut {
   usable: boolean;
   is_demo: boolean;
   logo: string;
+  signature: string;
   created_at: string;
 }
 
@@ -936,6 +937,7 @@ export interface PurchaseLine {
   qty: number;
   rate: number;
   amount: number;
+  received_qty: number;
 }
 
 export interface PurchaseOrder {
@@ -947,8 +949,9 @@ export interface PurchaseOrder {
   note: string;
   lines: PurchaseLine[];
   total: number;
-  status: "sent" | "received";
+  status: "sent" | "partial" | "received" | "cancelled";
   received_on: string;
+  supplier_bills: SupplierBill[];
   created_at: string;
 }
 
@@ -1082,4 +1085,18 @@ export interface SaPaymentRow extends PaymentOut {
 
 export interface LogoIn {
   data_url: string;
+}
+
+export interface SupplierBill {
+  bill_no: string;
+  date: string;
+  amount: number;
+  received_on: string;
+}
+
+export interface ReceiveIn {
+  lines: { product_id: string; qty: number }[];
+  supplier_bill_no: string;
+  supplier_bill_date: string;
+  bill_amount: number;
 }

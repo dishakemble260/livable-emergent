@@ -6,7 +6,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { modeLabel } from "@/components/PaymentModeSelect";
 import { money } from "@/lib/format";
-import { useDaily, useSettings, useToday } from "@/lib/queries";
+import { useDaily, useSettings, useToday, useCustomers } from "@/lib/queries";
 import type { DailyClosing as Daily } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +36,7 @@ function shareText(d: Daily, shop: string, m: (n: number) => string): string {
 }
 
 export default function DailyClosing() {
+  const customers = useCustomers();
   const { settings } = useSettings();
   const today = useToday().data?.date ?? "";
   const [picked, setPicked] = useState("");
@@ -122,6 +123,13 @@ export default function DailyClosing() {
                 <Row key={b.order_id} to={`/orders/${b.order_id}`} testid={`daily-bill-${b.bill_no}`}
                   left={<><span className="font-mono text-xs text-sky-300">{b.bill_no}</span> {b.customer}{b.gst_invoice && <span className="ml-1.5 rounded border border-border px-1 text-[10px] text-muted-foreground">GST</span>}</>}
                   right={<>{m(b.grand_total)}{b.balance > 0 && <span className="ml-2 text-xs text-red-400">due {m(b.balance)}</span>}</>} />
+              ))}
+            </ListCard>
+            <ListCard title="Outstanding customer balances" testid="daily-outstanding" empty="Nobody owes you anything.">
+              {(customers.data ?? []).filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 10).map((c) => (
+                <Row key={c.key} to={`/customers?q=${encodeURIComponent(c.phone || c.name)}`} testid={`daily-outstanding-${c.key}`}
+                  left={<>{c.name}{c.phone && <span className="ml-1.5 font-mono text-xs text-muted-foreground">{c.phone}</span>}</>}
+                  right={<span className="text-red-400">{m(c.balance)}</span>} />
               ))}
             </ListCard>
             <ListCard title="Deliveries done" testid="daily-deliveries" empty="No deliveries marked done.">

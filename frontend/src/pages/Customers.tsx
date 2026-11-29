@@ -1,12 +1,14 @@
 import { Fragment, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { apiGet } from "@/lib/api";
 import { MessageCircle, Search } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { money } from "@/lib/format";
 import { useCustomers, useOrders, useSettings } from "@/lib/queries";
-import type { CustomerSummary } from "@/lib/types";
+import type { CustomerSummary, Order, Quotation } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { waPhone } from "@/pages/OrderBill";
 
@@ -16,11 +18,14 @@ export default function Customers() {
   const { settings } = useSettings();
   const customers = useCustomers();
   const orders = useOrders();
-  const [search, setSearch] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [search, setSearch] = useState(params.get("q") ?? "");
+  const [open, setOpen] = useState<string | null>(params.get("q"));
+  const quotes = useQuery({ queryKey: ["quotations"], queryFn: () => apiGet<Quotation[]>("/quotations") });
   const m = (n: number) => money(n, settings.currency);
   const q = search.trim().toLowerCase();
   const rows = (customers.data && !customers.isError ? customers.data : []).filter((c) => !q || `${c.name} ${c.phone}`.toLowerCase().includes(q));
+  const autoOpen = rows.length === 1 ? rows[0].key : open;
   const owed = rows.reduce((a, c) => a + Math.max(c.balance, 0), 0);
 
   const reminder = (c: CustomerSummary) => {
@@ -71,7 +76,7 @@ export default function Customers() {
             )}
             {rows.map((c) => (
               <Fragment key={c.key}>
-                <TableRow className="cursor-pointer even:bg-muted/30" onClick={() => setOpen(open === c.key ? null : c.key)} data-testid={`ledger-row-${c.key}`}>
+                <TableRow className="cursor-pointer even:bg-muted/30" onClick={() => setOpen(autoOpen === c.key ? "__none" : c.key)} data-testid={`ledger-row-${c.key}`}>
                   <TableCell>
                     <div className="font-medium">{c.name}</div>
                     <div className="font-mono text-xs text-muted-foreground">{c.phone || "no phone"}{c.pending_deliveries ? ` · ${c.pending_deliveries} to deliver` : ""}</div>
@@ -89,17 +94,10 @@ export default function Customers() {
                     ) : <span className="text-xs text-muted-foreground">—</span>}
                   </TableCell>
                 </TableRow>
-                {open === c.key && (
+                {autoOpen === c.key && (
                   <TableRow className="bg-muted/20" data-testid={`ledger-bills-${c.key}`}>
                     <TableCell colSpan={7}>
-                      <div className="flex flex-wrap gap-2 py-1">
-                        {(orders.data ?? []).filter((o) => c.order_ids.includes(o.id)).map((o) => (
-                          <Link key={o.id} to={`/orders/${o.id}`} className="rounded-lg border border-border bg-card px-3 py-2 text-xs transition-colors duration-150 hover:border-primary" data-testid={`ledger-bill-${o.bill_no}`}>
-                            <span className="font-mono text-sky-300">{o.bill_no}</span> · {o.date} · {m(o.grand_total)}
-                            <span className={cn("ml-2", o.balance > 0 ? "text-red-400" : "text-emerald-400")}>{o.balance > 0 ? `due ${m(o.balance)}` : "paid"}</span>
-                          </Link>
-                        ))}
-                      </div>
+                      <CustomerDetail c={c} orders={(orders.data ?? []).filter((o) => c.order_ids.includes(o.id))} quotes={(quotes.data ?? []).filter((x) => (c.phone ? x.preview.customer_phone === c.phone : x.preview.customer_name.toLowerCase() === c.name.toLowerCase()))} m={m} />
                     </TableCell>
                   </TableRow>
                 )}
@@ -107,6 +105,39 @@ export default function Customers() {
             ))}
           </TableBody>
         </Table>
+      </div>
+    </div>
+  );
+}
+
+function CustomerDetail({ c, orders, quotes, m }: { c: CustomerSummary; orders: Order[]; quotes: Quotation[]; m: (n: number) => string }) {
+  const [tab, setTab] = useState<"invoices" | "quotations" | "payments">("invoices");
+  const payments = orders.flatMap((o) => o.payments.map((p) => ({ ...p, bill_no: o.bill_no, order_id: o.id }))).sort((a, b) => b.date.localeCompare(a.date));
+  const chip = "rounded-lg border border-border bg-card px-3 py-2 text-xs transition-colors duration-150 hover:border-primary";
+  return (
+    <div className="space-y-2 py-1" data-testid={`customer-detail-${c.key}`}>
+      <div className="flex w-fit gap-1 rounded-lg border border-border bg-card p-1">
+        {([["invoices", orders.length], ["quotations", quotes.length], ["payments", payments.length]] as const).map(([t, n]) => (
+          <button key={t} type="button" onClick={() => setTab(t)} className={cn("rounded-md px-3 py-1 text-xs capitalize transition-colors duration-150", tab === t ? "bg-secondary" : "text-muted-foreground")} data-testid={`customer-tab-${t}`}>{t} {n}</button>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {tab === "invoices" && orders.map((o) => (
+          <Link key={o.id} to={`/orders/${o.id}`} className={chip} data-testid={`ledger-bill-${o.bill_no}`}>
+            <span className="font-mono text-sky-300">{o.bill_no}</span> · {o.date} · {m(o.grand_total)}
+            <span className={cn("ml-2", o.balance > 0 ? "text-red-400" : "text-emerald-400")}>{o.balance > 0 ? `due ${m(o.balance)}` : "paid"}</span>
+          </Link>
+        ))}
+        {tab === "quotations" && (quotes.length ? quotes.map((x) => (
+          <Link key={x.id} to={`/quotations/${x.id}`} className={chip} data-testid={`customer-quote-${x.quote_no}`}>
+            <span className="font-mono text-sky-300">{x.quote_no}</span> · {x.date} · {m(x.preview.grand_total)} <span className="ml-1 text-muted-foreground">{x.status}{x.order_bill_no && ` → ${x.order_bill_no}`}</span>
+          </Link>
+        )) : <span className="text-xs text-muted-foreground">No quotations.</span>)}
+        {tab === "payments" && (payments.length ? payments.map((p) => (
+          <Link key={p.id} to={`/orders/${p.order_id}`} className={chip} data-testid={`customer-payment-${p.id}`}>
+            {p.date} · <span className="text-emerald-400">{m(p.amount)}</span> · {p.mode} · <span className="font-mono">{p.bill_no}</span>
+          </Link>
+        )) : <span className="text-xs text-muted-foreground">No payments yet.</span>)}
       </div>
     </div>
   );

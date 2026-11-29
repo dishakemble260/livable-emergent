@@ -32,6 +32,26 @@ class PurchaseLine(BaseModel):
     qty: float
     rate: float
     amount: float
+    received_qty: float = 0
+
+
+class SupplierBill(BaseModel):
+    bill_no: str
+    date: str = ""
+    amount: float = 0
+    received_on: str = ""
+
+
+class ReceiveLine(BaseModel):
+    product_id: str
+    qty: float = Field(ge=0)
+
+
+class ReceiveIn(BaseModel):
+    lines: list[ReceiveLine] = []  # empty → receive everything still pending
+    supplier_bill_no: str = Field("", max_length=40)
+    supplier_bill_date: str = Field("", max_length=10)
+    bill_amount: float = Field(0, ge=0)
 
 
 class PurchaseOrder(BaseModel):
@@ -43,8 +63,9 @@ class PurchaseOrder(BaseModel):
     note: str = ""
     lines: list[PurchaseLine]
     total: float
-    status: Literal["sent", "received"] = "sent"
+    status: Literal["sent", "partial", "received", "cancelled"] = "sent"
     received_on: str = ""
+    supplier_bills: list[SupplierBill] = []
     created_at: str = Field(default_factory=_now)
 
 

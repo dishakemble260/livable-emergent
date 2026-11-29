@@ -40,6 +40,7 @@ class CompanyOut(BaseModel):
     usable: bool  # account active + entitled and company not archived
     is_demo: bool = False
     logo: str = ""  # small data: URL (≤ 300 KB)
+    signature: str = ""  # scanned authorised signature (data: URL) printed on invoices
     created_at: str = ""
 
 
