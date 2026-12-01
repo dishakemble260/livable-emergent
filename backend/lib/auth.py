@@ -91,8 +91,39 @@ async def current_user(user: dict = Depends(require_user)) -> dict:
         if prof["verified"]:
             await db.accounts.update_many({"owner_email": {"$in": prof["verified"]}, "owner_user_id": {"$in": [None, ""]}},
                                           {"$set": {"owner_user_id": uid}})
+            await _adopt_previous_logins(uid, prof["verified"])
         doc = await db.users.find_one({"user_id": uid}, {"_id": 0})
     return doc
+
+
+def _clerk_user_gone(user_id: str) -> bool:
+    """True only when Clerk says this login no longer exists (deleted, or a preview login copied into Live)."""
+    try:
+        r = requests.get(f"https://api.clerk.com/v1/users/{user_id}", timeout=10,
+                         headers={"Authorization": f"Bearer {os.environ['CLERK_SECRET_KEY']}", "User-Agent": "emergent-app"})
+    except requests.RequestException:
+        return False
+    return r.status_code == 404
+
+
+async def _adopt_previous_logins(uid: str, verified: list[str]) -> None:
+    """Someone signs up again with the same verified email after their old login was removed
+    (e.g. a Google-only login once Google sign-in was switched off): move their subscriber account,
+    company memberships and Super Admin role over, so no business data is stranded on a dead login."""
+    old_ids = {u["user_id"] async for u in db.users.find({"email": {"$in": verified}, "user_id": {"$ne": uid},
+                                                           "deleted_at": {"$exists": False}}, {"_id": 0, "user_id": 1})}
+    old_ids |= {a["owner_user_id"] async for a in db.accounts.find({"owner_email": {"$in": verified},
+                                                                     "owner_user_id": {"$nin": [None, "", uid]}}, {"_id": 0, "owner_user_id": 1})}
+    for old in old_ids:
+        if not _clerk_user_gone(old):
+            continue  # that login still works — never take over a live login
+        await db.accounts.update_many({"owner_user_id": old}, {"$set": {"owner_user_id": uid}})
+        async for m in db.memberships.find({"user_id": old}, {"_id": 0}):
+            if not await db.memberships.find_one({"company_id": m["company_id"], "user_id": uid}):
+                await db.memberships.update_one({"company_id": m["company_id"], "user_id": old}, {"$set": {"user_id": uid}})
+        await db.memberships.delete_many({"user_id": old})
+        await db.users.update_one({"user_id": old}, {"$set": {"merged_into": uid, "email": "", "deleted_at": now_iso()}})
+        await audit({"user_id": uid, "email": verified[0]}, "login.adopt", "user", old, f"re-sign-up with verified {verified[0]}")
 
 
 async def require_superadmin(user: dict = Depends(current_user)) -> dict:
@@ -144,7 +175,8 @@ async def start_trial_if_allowed(account: dict, user: dict) -> bool:
 
 
 async def get_or_create_account(user: dict) -> dict:
-    acc = await db.accounts.find_one({"owner_user_id": user["user_id"]}, {"_id": 0})
+    # After a re-sign-up one person may own several accounts: the platform owner's / oldest one is "the" account.
+    acc = await db.accounts.find_one({"owner_user_id": user["user_id"]}, {"_id": 0}, sort=[("is_platform_owner", -1), ("created_at", 1)])
     if acc:
         return acc
     acc = {"id": str(uuid.uuid4()), "owner_user_id": user["user_id"], "owner_email": user.get("email", ""),

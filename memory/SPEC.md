@@ -145,3 +145,10 @@ PRD-0006…0013 are the user's own items (tiles); never touch them.
   /raw-materials-template.csv, /stock-template.csv (now with Category, Subcategory, HSN, Unit, Location, Max Discount %). Import auto-maps those columns.
 - POST /api/me/delete {confirm:"DELETE"}: owners with active companies → 409 (archive first); superadmin blocked; otherwise removes memberships,
   anonymises the user doc, deletes the Clerk user. Business records are retained. UI: Companies page → "Delete my account".
+
+## Round 9 — Re-sign-up keeps your data (Google-only logins)
+- Google sign-in is off, so old Google-only logins have no sign-in method. Fix path: delete the old login in Emergent Manage → Users & Auth (Live),
+  then sign up again at /sign-up with the same email + password.
+- lib/auth.current_user → `_adopt_previous_logins` on first sign-in: for every older login with the same *verified* email that Clerk reports as gone
+  (404 — deleted, or a preview login copied into Live), moves accounts.owner_user_id, memberships, marks the old users doc merged_into/deleted_at, audits "login.adopt".
+  Logins that still exist are never taken over. get_or_create_account prefers the platform-owner / oldest account when a person owns several.
