@@ -1,5 +1,9 @@
 """Who am I, my subscriber account, my companies, and each company's team."""
 
+import os
+
+import httpx
+
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,10 +12,31 @@ from lib.auth import (DEMO_COMPANY_ID, PERMS, audit, company_access, current_mem
                       get_or_create_account, now_iso, require_owner)
 from lib.db import db
 from lib.tenant import company_scope
-from models.auth import LogoIn, AccountOut, CompanyCreate, CompanyOut, CompanyUpdate, Entitlement, Me, MemberAdd, MemberOut, MemberRole
+from models.auth import DeleteMe, LogoIn, AccountOut, CompanyCreate, CompanyOut, CompanyUpdate, Entitlement, Me, MemberAdd, MemberOut, MemberRole
 from models.product import OkResult
 
 router = APIRouter(tags=["companies"])
+
+
+@router.post("/me/delete", response_model=OkResult)
+async def delete_my_account(body: DeleteMe, user: dict = Depends(current_user)):
+    """Self-service account deletion. Business records (invoices, sales, GST data) stay with the company — required by law.
+    Owners of a company must archive their companies first (their invoices are kept, read-only)."""
+    if body.confirm != "DELETE":
+        raise HTTPException(status_code=422, detail='Type DELETE to confirm')
+    if user.get("platform_role") == "superadmin":
+        raise HTTPException(status_code=409, detail="The platform owner account can't be deleted here")
+    acc = await db.accounts.find_one({"owner_user_id": user["user_id"]}, {"_id": 0, "id": 1})
+    if acc and await db.companies.find_one({"account_id": acc["id"], "archived": {"$ne": True}}):
+        raise HTTPException(status_code=409, detail="You own active companies. Archive them first — their invoices and GST records are kept.")
+    await db.memberships.delete_many({"user_id": user["user_id"]})
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"deleted_at": now_iso(), "email": "", "name": "Deleted user", "role": "pending"}})
+    await audit(user, "account.delete", "user", user["user_id"], "self-service deletion (business records retained)", acc["id"] if acc else "")
+    secret = os.environ.get("CLERK_SECRET_KEY", "")
+    if secret:
+        async with httpx.AsyncClient(timeout=15) as c:
+            await c.delete(f"https://api.clerk.com/v1/users/{user['user_id']}", headers={"Authorization": f"Bearer {secret}"})
+    return OkResult(ok=True)
 
 
 @router.get("/me", response_model=Me)

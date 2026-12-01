@@ -96,6 +96,14 @@ SYNONYMS: dict[str, list[str]] = {
     "margin_pct": ["margin", "margin %", "markup", "markup %"],
     "multiplier": ["multiplier", "factor"],
     "mrp": ["mrp", "selling price", "sale price", "retail price"],
+    "unit": ["unit", "uom", "units of measure"],
+    "division": ["division", "department", "type"],
+    "category": ["category", "group", "product category"],
+    "subcategory": ["subcategory", "sub category", "sub-category"],
+    "hsn": ["hsn", "hsn code", "hsn/sac", "sac"],
+    "location": ["location", "stock location", "godown", "store"],
+    "max_discount_pct": ["max discount", "max discount %", "maximum discount", "discount limit"],
+    "supplier": ["supplier", "vendor", "party"],
 }
 
 

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, FileCheck2, Plus, Printer, XCircle } from "lucide-react";
+import { ArrowLeft, FileCheck2, MessageCircle, Plus, Printer, XCircle } from "lucide-react";
+import { waPhone } from "@/pages/OrderBill";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { NumInput } from "@/components/NumInput";
@@ -98,6 +99,16 @@ export function QuotationView() {
         {d && (
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={() => window.print()} data-testid="quote-print-button"><Printer className="size-4" /> Print / PDF</Button>
+            {d.preview.customer_phone && (
+              <a className={buttonVariants({ variant: "secondary" })} target="_blank" rel="noreferrer" data-testid="quote-whatsapp-button"
+                href={`https://wa.me/${waPhone(d.preview.customer_phone)}?text=${encodeURIComponent(
+                  [`*Quotation ${d.quote_no}* — ${settings.shop_name}`, `Date: ${d.date}${d.valid_till ? ` · valid till ${d.valid_till}` : ""}`, "",
+                   ...d.preview.lines.map((ln) => `• ${ln.description} — ${ln.qty} ${ln.unit} × ${m(ln.rate)}${ln.discount_pct ? ` (−${ln.discount_pct}%)` : ""} = ${m(ln.line_total || ln.amount)}`),
+                   "", d.preview.discount_total ? `Discount: ${m(d.preview.discount_total)}` : "", d.preview.gst_invoice ? `GST: ${m(d.preview.tax_total)}` : "",
+                   `*Total: ${m(d.preview.grand_total)}*`, "", settings.shop_phone ? `Call ${settings.shop_phone}` : ""].filter((x, i, a) => x !== "" || a[i - 1] !== "").join("\n"))}`}>
+                <MessageCircle className="size-4 text-emerald-400" /> WhatsApp
+              </a>
+            )}
             {d.status === "open" && (
               <>
                 <NumInput value={adv} onChange={setAdv} className="w-[100px]" placeholder="Advance" data-testid="quote-advance-input" />

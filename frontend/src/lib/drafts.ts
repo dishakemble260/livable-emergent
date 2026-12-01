@@ -59,6 +59,7 @@ export const SHEET_FIELDS: { key: string; label: string }[] = [
   { key: "hsn", label: "HSN" },
   { key: "location", label: "Location" },
   { key: "max_discount_pct", label: "Max discount %" },
+  { key: "supplier", label: "Supplier" },
 ];
 
 const UNIT_ALIASES: Record<string, string> = {
@@ -115,6 +116,7 @@ export function draftFromSheet(
   d.subcategory = str("subcategory");
   d.hsn = str("hsn").slice(0, 12);
   d.location = str("location");
+  d.supplier = str("supplier");
   const maxd = parseNum(get("max_discount_pct"));
   if (maxd !== null && maxd >= 0 && maxd <= 100) d.max_discount_pct = maxd;
   const mrp = parseNum(get("mrp"));

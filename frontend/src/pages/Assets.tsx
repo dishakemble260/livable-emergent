@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Archive, Barcode, MapPin, Plus, Search } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Archive, Barcode, Download, FileSpreadsheet, MapPin, Plus, Search } from "lucide-react";
+import { fileToBase64 } from "@/lib/format";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,7 @@ import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import { errorMessage, money } from "@/lib/format";
 import { useSettings } from "@/lib/queries";
 import { queryClient } from "@/lib/queryClient";
-import type { Asset, AssetIn, AssetKind, BulkActionResult } from "@/lib/types";
+import type { Asset, AssetIn, AssetKind, BulkActionResult, ExcelParseResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const ASSET_CATS = ["Tool box", "Carpet", "Showroom display", "Artifact", "Fabric sample", "Wallpaper sample", "Other"];
@@ -57,6 +58,38 @@ export default function Assets() {
     onError: (e) => toast.error(errorMessage(e)),
   });
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [importRows, setImportRows] = useState<AssetIn[] | null>(null);
+  const parse = useMutation({
+    mutationFn: async (file: File) => apiPost<ExcelParseResult>("/import/parse", { filename: file.name, file_base64: await fileToBase64(file) }),
+    onSuccess: (r) => {
+      const pick = (row: Record<string, unknown>, ...names: string[]) => {
+        const col = r.columns.find((c) => names.includes(c.trim().toLowerCase()));
+        const v = col ? row[col] : "";
+        return v === null || v === undefined ? "" : String(v).trim();
+      };
+      const items = r.rows.map((row): AssetIn => {
+        const type = pick(row, "type", "kind").toLowerCase();
+        return {
+          kind: type.startsWith("cat") ? "catalog" : "asset", code: pick(row, "code"), name: pick(row, "name", "asset", "catalog"),
+          category: pick(row, "category"), location: pick(row, "location"), related: pick(row, "related codes", "related", "fabric codes"),
+          qty: Number(pick(row, "qty", "quantity")) || 1, value: Number(pick(row, "value", "purchase value")) || 0, note: pick(row, "note", "notes"),
+        };
+      }).filter((i) => i.name);
+      if (!items.length) return void toast.error("No rows with a Name column found — use the sample template");
+      setImportRows(items);
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const importSave = useMutation({
+    mutationFn: () => apiPost<{ created: number; codes: string[] }>("/assets/bulk", { items: importRows }),
+    onSuccess: async (r) => {
+      toast.success(`${r.created} assets / catalogs imported`);
+      setImportRows(null);
+      await refresh();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   const f = editing?.form;
   const setF = (p: Partial<AssetIn>) => setEditing((e) => (e ? { ...e, form: { ...e.form, ...p } } : e));
 
@@ -68,7 +101,12 @@ export default function Assets() {
           <h1 className="mt-1 font-heading text-3xl font-semibold tracking-tight md:text-4xl">Assets & catalogs</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Tool boxes, carpets, display pieces, samples and catalogs the business owns — not for sale. Each gets a unique code and barcode.</p>
         </div>
-        <Button size="lg" className="need-stock_edit" onClick={() => setEditing({ form: blank(kind) })} data-testid="asset-add-button"><Plus className="size-4" /> Add {kind}</Button>
+        <div className="flex flex-wrap gap-2">
+          <a href="/assets-template.csv" download className={buttonVariants({ variant: "ghost" })} data-testid="asset-template-link"><Download className="size-4" /> Template</a>
+          <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.csv" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; if (file) parse.mutate(file); e.target.value = ""; }} data-testid="asset-import-file" />
+          <Button size="lg" variant="secondary" className="need-stock_edit" disabled={parse.isPending} onClick={() => fileRef.current?.click()} data-testid="asset-import-button"><FileSpreadsheet className="size-4" /> Import Excel</Button>
+          <Button size="lg" className="need-stock_edit" onClick={() => setEditing({ form: blank(kind) })} data-testid="asset-add-button"><Plus className="size-4" /> Add {kind}</Button>
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-1 rounded-lg border border-border bg-card p-1">
@@ -123,9 +161,32 @@ export default function Assets() {
       </BulkBar>
       {locOpen && <LocationDialog ids={ids} endpoint="/assets/bulk-action" locations={settings.locations ?? []} onClose={() => setLocOpen(false)} onDone={() => { setLocOpen(false); setSelected(new Set()); }} />}
 
+      {importRows && (
+        <Dialog open onOpenChange={(o) => !o && setImportRows(null)}>
+          <DialogContent className="max-h-[85vh] overflow-y-auto overflow-x-hidden sm:max-w-xl" data-testid="asset-import-dialog">
+            <DialogHeader><DialogTitle>Import {importRows.length} rows</DialogTitle></DialogHeader>
+            <p className="text-sm text-muted-foreground">Check the rows below. Blank codes are generated; duplicate codes stop the whole import so nothing is half-saved.</p>
+            <div className="space-y-1 text-sm">
+              {importRows.slice(0, 50).map((r, i) => (
+                <div key={i} className="flex gap-2 border-b border-border/50 py-1" data-testid={`asset-import-row-${i}`}>
+                  <span className="w-16 text-xs uppercase text-muted-foreground">{r.kind}</span>
+                  <span className="w-24 font-mono text-xs">{r.code || "auto"}</span>
+                  <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                  <span className="max-w-[35%] truncate text-xs text-muted-foreground">{r.category}</span>
+                </div>
+              ))}
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setImportRows(null)}>Cancel</Button>
+              <Button onClick={() => importSave.mutate()} disabled={importSave.isPending} data-testid="asset-import-save">Import</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
       {f && (
         <Dialog open onOpenChange={(o) => !o && setEditing(null)}>
-          <DialogContent data-testid="asset-dialog">
+          <DialogContent className="sm:max-w-lg" data-testid="asset-dialog">
             <DialogHeader><DialogTitle>{editing?.id ? `Edit ${f.code}` : `Add ${f.kind}`}</DialogTitle></DialogHeader>
             <form className="grid grid-cols-2 gap-3" onSubmit={(e) => { e.preventDefault(); if (f.name.trim()) save.mutate(); }}>
               <div className="space-y-1.5"><Label>Code</Label><Input value={f.code} onChange={(e) => setF({ code: e.target.value })} placeholder="Auto" className="font-mono" data-testid="asset-code-input" /></div>

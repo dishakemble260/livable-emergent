@@ -9,7 +9,7 @@ from lib.db import db
 from lib.store import get_settings
 from models.ops import Order
 from models.product import OkResult
-from models.sales_docs import (Asset, AssetIn, AssetUpdate, CustomerProfile, CustomerProfileIn, LookupResult, Quotation, QuotationCreate,
+from models.sales_docs import (Asset, AssetBulk, AssetBulkResult, AssetIn, AssetUpdate, CustomerProfile, CustomerProfileIn, LookupResult, Quotation, QuotationCreate,
                                QuoteConvert)
 from models.team import BulkAction, BulkActionResult
 from routers.orders import create_order, price_preview, save_customer_profile
@@ -124,6 +124,25 @@ async def create_asset(body: AssetIn):
     a = Asset(**{**body.model_dump(), "code": code})
     await db.assets.insert_one(a.model_dump())
     return a
+
+
+@router.post("/assets/bulk", response_model=AssetBulkResult, dependencies=[Depends(require_perm("stock_edit"))])
+async def import_assets(body: AssetBulk):
+    """Excel import of assets & catalogs — all-or-nothing; codes must be unique (blank = auto)."""
+    s = await get_settings()
+    taken = await taken_codes()
+    given = [i.code.strip() for i in body.items if i.code.strip()]
+    dup = sorted({c for c in given if c in taken or given.count(c) > 1})
+    if dup:
+        raise HTTPException(status_code=409, detail=f"Codes already used or repeated: {', '.join(dup[:8])}")
+    taken |= set(given)
+    docs, codes = [], []
+    for i in body.items:
+        code = i.code.strip() or (await next_codes(s, 1, taken, prefix=s.code_prefix + ("C" if i.kind == "catalog" else "A")))[0]
+        docs.append(Asset(**{**i.model_dump(), "code": code}).model_dump())
+        codes.append(code)
+    await db.assets.insert_many(docs)
+    return AssetBulkResult(created=len(docs), codes=codes)
 
 
 @router.patch("/assets/{aid}", response_model=Asset, dependencies=[Depends(require_perm("stock_edit"))])

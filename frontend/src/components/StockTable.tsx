@@ -36,7 +36,39 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
   const m = (n: number) => money(n, currency);
   const total = (f: (r: StockRow) => number) => rows.reduce((a, r) => a + f(r), 0);
 
+  const cards = (
+    <div className="space-y-2 md:hidden" data-testid="stock-cards">
+      {rows.length === 0 && <p className="rounded-xl border border-border bg-card py-10 text-center text-sm text-muted-foreground">{loading ? "Loading…" : failed ? "Stock could not be loaded." : "No items."}</p>}
+      {rows.map((r) => (
+        <div key={r.id} className={cn("rounded-xl border border-border bg-card p-3", selected.has(r.id) && "border-primary/60 bg-primary/10", r.archived && "opacity-60")} data-testid={`stock-card-${r.code}`}>
+          <div className="flex items-start gap-3">
+            <Checkbox checked={selected.has(r.id)} onCheckedChange={() => onToggle(r.id)} className="mt-1" aria-label={`Select ${r.code}`} data-testid={`stock-card-select-${r.code}`} />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium leading-tight">{r.name}</p>
+              <p className="mt-0.5 font-mono text-[11px] text-sky-300">{r.code}{r.item_code && <span className="ml-1.5 text-muted-foreground">{r.item_code}</span>}</p>
+              <p className="text-[11px] text-muted-foreground">{[r.category, r.subcategory].filter(Boolean).join(" › ")}{r.location && ` @ ${r.location}`}</p>
+            </div>
+            <div className="text-right">
+              <p className="font-mono text-lg font-medium tabular-nums">{money(r.mrp, currency)}</p>
+              <p className="text-[11px] text-muted-foreground">{money(r.selling_pre_gst, currency)} + {r.gst_rate}% GST</p>
+            </div>
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 pt-2">
+            <span className={cn("font-mono text-sm", r.low_stock ? "text-amber-300" : "")}>{qty(r.closing_qty)} {r.unit} in stock{r.max_discount_allowed ? <span className="ml-2 text-[11px] text-muted-foreground">max disc {r.max_discount_allowed}%</span> : null}</span>
+            <div className="flex gap-1">
+              <Button size="sm" variant="secondary" className="need-stock_edit" onClick={() => onEdit(r)} data-testid={`stock-card-edit-${r.code}`}>Edit</Button>
+              <Button size="sm" onClick={() => onSell(r)} disabled={r.closing_qty <= 0 || r.archived} data-testid={`stock-card-sell-${r.code}`}>Sell</Button>
+            </div>
+          </div>
+        </div>
+      ))}
+      {rows.length > 0 && <button type="button" onClick={onToggleAll} className="text-xs text-muted-foreground underline" data-testid="stock-cards-select-all">{allOn ? "Clear selection" : "Select all shown"}</button>}
+    </div>
+  );
   return (
+    <>
+    {cards}
+    <div className="hidden md:block">
     <div className="overflow-hidden rounded-xl border border-border bg-card shadow-2xl shadow-black/20">
       <Table data-testid="stock-table">
         <TableHeader>
@@ -178,5 +210,7 @@ export function StockTable({ rows, currency, loading, failed, onEdit, onSell, on
         )}
       </Table>
     </div>
+    </div>
+    </>
   );
 }

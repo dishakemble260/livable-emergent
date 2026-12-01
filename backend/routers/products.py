@@ -7,6 +7,8 @@ from fastapi.responses import StreamingResponse
 from lib.auth import current_member, for_member, require_auth, require_perm
 from lib.dates import today_iso
 from lib.db import db
+from routers.purchase_register import bill_exists, record_bill
+from models.purchase_bill import PurchaseBillHeader, PurchaseBillLine
 from lib.codes import next_codes as gen_codes, taken_codes
 from lib.store import get_row, get_settings, list_rows
 from models.product import (
@@ -133,6 +135,10 @@ async def create_product(body: ProductInput):
 async def bulk_upsert(body: BulkRequest):
     """New codes are inserted; an existing code is a restock (qty added, cost updated)."""
     s = await get_settings()
+    if body.bill and body.bill.bill_no.strip():
+        ref = await bill_exists(body.bill.supplier, body.bill.bill_no)
+        if ref:
+            raise HTTPException(status_code=409, detail=f"Bill {body.bill.bill_no} from {body.bill.supplier or 'this supplier'} was already entered ({ref})")
     taken = await taken_codes()
     created = restocked = 0
     codes: list[str] = []
@@ -151,6 +157,11 @@ async def bulk_upsert(body: BulkRequest):
             await db.products.insert_one(Product(**{**item.model_dump(), "code": code}).model_dump())
             created += 1
         codes.append(code)
+    if body.bill and body.bill.bill_no.strip():
+        s2 = await get_settings()
+        lines = [PurchaseBillLine(code=c, name=i.name, hsn=i.hsn, qty=i.in_qty, unit=i.unit, rate=i.base_cost,
+                                  gst_pct=i.gst_pct if i.gst_pct is not None else s2.default_gst_pct) for c, i in zip(codes, body.items)]
+        await record_bill(PurchaseBillHeader(**body.bill.model_dump()), lines, "scan")
     return BulkResult(created=created, restocked=restocked, codes=codes)
 
 

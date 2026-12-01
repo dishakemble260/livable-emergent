@@ -33,7 +33,7 @@ export function BulkCodesDialog({ rows, onClose, onDone }: { rows: StockRow[]; o
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto" data-testid="bulk-codes-dialog">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" data-testid="bulk-codes-dialog">
         <DialogHeader>
           <DialogTitle>Fill item codes · {rows.length} items</DialogTitle>
           <DialogDescription>Type the first code (e.g. LDS003) and press Fill — the rest count up. Edit any code before saving.</DialogDescription>

@@ -99,6 +99,15 @@ class Asset(AssetIn):
     created_at: str = Field(default_factory=_now)
 
 
+class AssetBulk(BaseModel):
+    items: list[AssetIn] = Field(min_length=1, max_length=2000)
+
+
+class AssetBulkResult(BaseModel):
+    created: int
+    codes: list[str]
+
+
 class LookupResult(BaseModel):
     type: Literal["product", "asset", "catalog"]
     id: str

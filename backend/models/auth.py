@@ -151,3 +151,7 @@ class SaEntitlementIn(BaseModel):
 class SaStatusIn(BaseModel):
     status: Literal["active", "suspended"]
     reason: str = Field("", max_length=300)
+
+
+class DeleteMe(BaseModel):
+    confirm: str = Field("", max_length=10)  # must be "DELETE"

@@ -1099,4 +1099,53 @@ export interface ReceiveIn {
   supplier_bill_no: string;
   supplier_bill_date: string;
   bill_amount: number;
+  supplier_gstin?: string;
+  igst?: boolean;
+}
+
+// ---- models/purchase_bill.py + BulkBillHeader (models/product.py)
+export interface BulkBillHeader {
+  supplier: string;
+  supplier_gstin: string;
+  bill_no: string;
+  bill_date: string;
+  igst: boolean;
+}
+
+export interface PurchaseBillLine {
+  code: string;
+  name: string;
+  hsn: string;
+  qty: number;
+  unit: string;
+  rate: number;
+  taxable: number;
+  gst_pct: number;
+  tax: number;
+}
+
+export interface PurchaseBill extends BulkBillHeader {
+  id: string;
+  source: "po" | "scan";
+  po_no: string;
+  lines: PurchaseBillLine[];
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst_amount: number;
+  total: number;
+  created_at: string;
+}
+
+export interface PurchaseRegister {
+  period: string;
+  bills: PurchaseBill[];
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  total_itc: number;
+  output_tax: number;
+  net_payable: number;
+  hsn: { hsn: string; taxable: number; tax: number }[];
 }

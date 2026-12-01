@@ -128,3 +128,20 @@ PRD-0006…0013 are the user's own items (tiles); never touch them.
   POST /purchase-orders/{id}/cancel (received goods stay). Delete only when nothing received. Creating a PO never touches stock.
 - Company signature: PUT/DELETE /api/company/signature (admin, data URL) → CompanyOut.signature; printed on invoice, bulk bill print, quotation.
 - Customers page: ?q= prefilter + auto-open; detail tabs Invoices / Quotations / Payments. Daily closing has "Outstanding customer balances" linking there.
+
+## Round 7 — Purchase GST register, mobile layout
+- db.purchase_bills (tenant): one per supplier bill {supplier, supplier_key, supplier_gstin, bill_no, bill_date, igst, source po|scan, po_no,
+  lines[{code,name,hsn,qty,unit,rate,taxable,gst_pct,tax}], taxable, cgst, sgst, igst_amount, total}. Written on PO receive (with bill no) and
+  POST /products/bulk with `bill` header (scanned bill save). Duplicate (supplier, bill_no) → 409 on both paths.
+- GET /api/reports/purchases?month= (perm reports) → register, ITC totals, output GST, indicative net payable, inward HSN summary;
+  /reports/purchases/export → Excel (register, lines, HSN inward, ITC summary for GSTR-3B 4(A)(5)). Shown on the GST page.
+- Mobile: header nav collapses into a menu button (<md, `mobile-menu-button` / `mobile-nav`); Stock shows cards on phones (`stock-card-*`);
+  bill form footer wraps.
+
+## Round 8 — Quotation WhatsApp, asset import, templates, account deletion
+- Quotation view: WhatsApp button (customer phone) with line items + totals text.
+- POST /api/assets/bulk {items: AssetIn[]} (stock_edit) — all-or-nothing, duplicate codes → 409, blank codes auto. Assets page "Import Excel"
+  (uses /api/import/parse; columns Type, Code, Name, Category, Location, Related codes, Qty, Value, Note). Templates: /assets-template.csv,
+  /raw-materials-template.csv, /stock-template.csv (now with Category, Subcategory, HSN, Unit, Location, Max Discount %). Import auto-maps those columns.
+- POST /api/me/delete {confirm:"DELETE"}: owners with active companies → 409 (archive first); superadmin blocked; otherwise removes memberships,
+  anonymises the user doc, deletes the Clerk user. Business records are retained. UI: Companies page → "Delete my account".

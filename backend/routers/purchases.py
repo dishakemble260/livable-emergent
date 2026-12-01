@@ -5,7 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from lib.auth import require_perm
 from lib.dates import today_iso
 from lib.db import db
+from lib.store import get_row
 from models.product import OkResult
+from models.purchase_bill import PurchaseBillHeader, PurchaseBillLine
+from routers.purchase_register import bill_exists, record_bill
 from models.purchase import PurchaseLine, PurchaseOrder, PurchaseOrderCreate, SupplierInfo, ReceiveIn, SupplierBill
 
 router = APIRouter(tags=["purchases"], dependencies=[Depends(require_perm("purchases"))])
@@ -84,8 +87,9 @@ async def receive_po(po_id: str, body: ReceiveIn | None = None):
     bill_no = body.supplier_bill_no.strip()
     if bill_no:
         dup = await db.purchase_orders.find_one({"supplier": po.supplier, "supplier_bills.bill_no": bill_no}, {"po_no": 1})
-        if dup:
-            raise HTTPException(status_code=409, detail=f"Supplier bill {bill_no} is already entered on {dup['po_no']}")
+        ref = dup["po_no"] if dup else await bill_exists(po.supplier, bill_no)
+        if ref:
+            raise HTTPException(status_code=409, detail=f"Supplier bill {bill_no} is already entered on {ref}")
     want = {ln.product_id: ln.qty for ln in body.lines}
     plan = []
     for ln in po.lines:
@@ -111,6 +115,14 @@ async def receive_po(po_id: str, body: ReceiveIn | None = None):
         ln.received_qty = round(ln.received_qty + q, 4)
     done = all(ln.received_qty >= ln.qty - 1e-9 for ln in po.lines)
     po.status, po.received_on = ("received" if done else "partial"), today_iso()
+    received_lines = []
+    for ln, q in plan:
+        if q > 0:
+            row = await get_row(ln.product_id)
+            received_lines.append(PurchaseBillLine(code=ln.code, name=ln.name, hsn=row.hsn if row else "", qty=q, unit=ln.unit, rate=ln.rate,
+                                                   gst_pct=row.gst_rate if row else 0))
+    await record_bill(PurchaseBillHeader(supplier=po.supplier, supplier_gstin=body.supplier_gstin, bill_no=bill_no,
+                                         bill_date=body.supplier_bill_date or today_iso(), igst=body.igst), received_lines, "po", po.po_no)
     if bill_no:
         po.supplier_bills.append(SupplierBill(bill_no=bill_no, date=body.supplier_bill_date, amount=body.bill_amount, received_on=po.received_on))
     await db.purchase_orders.update_one({"id": po_id}, {"$set": {"status": po.status, "received_on": po.received_on,

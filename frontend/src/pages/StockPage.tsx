@@ -134,7 +134,7 @@ export default function StockPage() {
         <Button variant="ghost" size="sm" onClick={() => setSortBy((v) => (v === "code" ? "name" : "code"))} data-testid="stock-sort-toggle">
           <ArrowDownAZ className="size-4" /> {sortBy === "code" ? "By code" : "A–Z name"}
         </Button>
-        <div className="relative max-w-sm flex-1">
+        <div className="relative w-full sm:max-w-sm sm:flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}

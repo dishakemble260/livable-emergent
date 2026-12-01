@@ -52,6 +52,8 @@ class ReceiveIn(BaseModel):
     supplier_bill_no: str = Field("", max_length=40)
     supplier_bill_date: str = Field("", max_length=10)
     bill_amount: float = Field(0, ge=0)
+    supplier_gstin: str = Field("", max_length=15)
+    igst: bool = False  # inter-state supplier
 
 
 class PurchaseOrder(BaseModel):

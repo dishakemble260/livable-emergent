@@ -110,8 +110,17 @@ class StockRow(Product):
     low_stock: bool = False
 
 
+class BulkBillHeader(BaseModel):
+    supplier: str = Field("", max_length=100)
+    supplier_gstin: str = Field("", max_length=15)
+    bill_no: str = Field("", max_length=40)
+    bill_date: str = Field("", max_length=10)
+    igst: bool = False
+
+
 class BulkRequest(BaseModel):
     items: list[ProductInput] = Field(min_length=1)
+    bill: Optional[BulkBillHeader] = None  # set when saving a scanned supplier bill → purchase register
 
 
 class BulkResult(BaseModel):

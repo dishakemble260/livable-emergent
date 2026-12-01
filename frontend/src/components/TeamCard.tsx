@@ -223,7 +223,7 @@ function PermsDialog({ member, catalog, pending, onClose, onSave }: { member: Me
   const defaults = catalog.roles[member.role] ?? [];
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent data-testid="perms-dialog">
+      <DialogContent className="sm:max-w-md" data-testid="perms-dialog">
         <DialogHeader>
           <DialogTitle>Permissions · {member.name || member.email}</DialogTitle>
           <DialogDescription>Everyone can make bills, take payments, record sales and services. Tick the extra things this {member.role} may do.</DialogDescription>

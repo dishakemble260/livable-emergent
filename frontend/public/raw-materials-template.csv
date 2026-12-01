@@ -1,0 +1,5 @@
+Code,Item Code,Item Name,Category,Subcategory,HSN,Unit,Qty,Cost Price,GST %,Location,Division,Supplier
+,PLY-18,Plywood 18mm BWP,Raw materials,Plywood,4412,sqft,320,85,18,Godown,manufacturing,Sharma Plywood
+,FOAM-40,Foam 40 density 4in,Raw materials,Foam,3921,sqft,120,62,18,Godown,manufacturing,Comfort Foams
+,HNG-SS,Soft-close hinge,Raw materials,Hardware,8302,pcs,200,45,18,Godown,manufacturing,Hettich dealer
+,VEN-TEAK,Teak veneer 0.6mm,Raw materials,Veneer,4408,sqft,150,140,18,Godown,manufacturing,

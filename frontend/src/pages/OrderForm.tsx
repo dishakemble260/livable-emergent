@@ -279,7 +279,7 @@ export default function OrderForm() {
           <div><dt className="text-xs text-muted-foreground">Discount</dt><dd className="font-mono text-amber-300">{m(discTotal)}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Bill total{gst.on && gst.mode === "exclusive" ? " (before GST)" : ""}</dt><dd className="font-mono text-lg font-medium text-emerald-400" data-testid="order-grand-total">{m(grand)}</dd></div>
         </dl>
-        <div className="flex items-end gap-3">
+        <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="of-adv">Advance paid</Label>
             <div className="flex gap-2">

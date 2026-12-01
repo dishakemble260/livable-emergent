@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AccountDeleteCard } from "@/components/AccountDeleteCard";
 import { useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -148,6 +149,8 @@ export default function Companies() {
           </Button>
         </form>
       )}
+
+      <AccountDeleteCard />
 
       <ConfirmDialog
         open={!!archiving}

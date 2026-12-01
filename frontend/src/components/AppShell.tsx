@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
+import { useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
+import { Menu, X as XIcon } from "lucide-react";
 import { UserButton, useAuth } from "@clerk/react";
 import { CompanySwitcher } from "@/components/CompanySwitcher";
 import { Archive, BarChart3, Boxes, FileSignature, Package, Brain, CalendarCheck, Factory, FileSpreadsheet, FileText, History, Landmark, Receipt, ScanLine, Scissors, Settings2, ShieldAlert, ShoppingCart, Users, Wallet } from "lucide-react";
@@ -42,6 +44,7 @@ export default function AppShell() {
 }
 
 function SignedInShell({ userId }: { userId: string }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   // a different person signed in on this browser → drop every cached response
   const last = useRef(userId);
   useEffect(() => {
@@ -75,7 +78,13 @@ function SignedInShell({ userId }: { userId: string }) {
             <span className="hidden font-heading text-lg font-semibold tracking-tight xl:inline">Bill2Stock</span>
           </NavLink>
           <CompanySwitcher current={company} companies={companies ?? []} isSuper={me.data.platform_role === "superadmin"} />
-          <nav className="-mx-1 flex flex-1 items-center gap-1 overflow-x-auto px-1" data-testid="main-nav">
+          <div className="flex-1 md:hidden" />
+          {showNav && (
+            <button type="button" className="grid size-9 place-items-center rounded-md border border-border transition-colors duration-150 hover:bg-secondary md:hidden" onClick={() => setMenuOpen((o) => !o)} aria-label="Menu" data-testid="mobile-menu-button">
+              {menuOpen ? <XIcon className="size-5" /> : <Menu className="size-5" />}
+            </button>
+          )}
+          <nav className="-mx-1 hidden flex-1 items-center gap-1 overflow-x-auto px-1 md:flex" data-testid="main-nav">
             {(showNav ? NAV : []).filter((n) => !n.perm || perms.includes(n.perm)).map(({ to, label, icon: Icon, testid }) => (
               <NavLink
                 key={to}
@@ -106,6 +115,16 @@ function SignedInShell({ userId }: { userId: string }) {
             <UserButton />
           </div>
         </div>
+        {menuOpen && showNav && (
+          <nav className="grid grid-cols-2 gap-1 border-t border-border bg-background/95 p-3 backdrop-blur-xl animate-in fade-in slide-in-from-top-2 sm:grid-cols-3 md:hidden" data-testid="mobile-nav" onClick={() => setMenuOpen(false)}>
+            {NAV.filter((n) => !n.perm || perms.includes(n.perm)).map(({ to, label, icon: Icon, testid }) => (
+              <NavLink key={to} to={to} end={to === "/"} data-testid={`m-${testid}`}
+                className={({ isActive }) => cn("flex items-center gap-2 rounded-lg px-3 py-3 text-sm transition-colors duration-150", isActive ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary/60")}>
+                <Icon className="size-4" /> {label}
+              </NavLink>
+            ))}
+          </nav>
+        )}
       </header>
       <main className="mx-auto max-w-[1600px] px-4 py-6 md:px-8 md:py-8">
         <Outlet />

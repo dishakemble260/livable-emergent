@@ -74,6 +74,9 @@ export default function ImportExcel() {
         <a href="/stock-template.csv" download className={buttonVariants({ variant: "outline" })} data-testid="import-template-link">
           <Download className="size-4" /> Sample template
         </a>
+        <a href="/raw-materials-template.csv" download className={buttonVariants({ variant: "ghost" })} data-testid="import-raw-template-link">
+          <Download className="size-4" /> Raw materials template
+        </a>
       </div>
 
       <div className="flex flex-wrap items-center gap-4 rounded-xl border-2 border-dashed border-border bg-card p-6">

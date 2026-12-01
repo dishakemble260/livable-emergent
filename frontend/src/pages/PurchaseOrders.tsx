@@ -362,7 +362,7 @@ function ReceiveDialog({ po, pending, onClose, onSave }: { po: PurchaseOrder; pe
   const [bill, setBill] = useState({ no: "", date: "", amount: null as number | null });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent data-testid="po-receive-dialog">
+      <DialogContent className="sm:max-w-lg" data-testid="po-receive-dialog">
         <DialogHeader>
           <DialogTitle>Receive goods · {po.po_no}</DialogTitle>
           <DialogDescription>Enter what actually arrived. Only received quantities are added to stock; the rest stays on order.</DialogDescription>

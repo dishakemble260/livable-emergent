@@ -192,6 +192,7 @@ export default function ScanBill() {
             settings={settings}
             products={products.data ?? []}
             onSaved={() => navigate("/")}
+            bill={meta ? { supplier: meta.supplier, supplier_gstin: "", bill_no: meta.bill_no, bill_date: /^\d{4}-\d{2}-\d{2}$/.test(meta.bill_date) ? meta.bill_date : "", igst: false } : undefined}
           />
         </section>
       )}

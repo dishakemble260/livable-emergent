@@ -15,7 +15,7 @@ import { DIVISION_LABELS, DIVISION_UNIT, DIVISIONS, UNITS } from "@/lib/division
 import { errorMessage, money, qty } from "@/lib/format";
 import { computeMrp, MODE_LABELS } from "@/lib/pricing";
 import { invalidateStock } from "@/lib/queries";
-import type { BulkResult, Division, DraftItem, PricingMode, ProductInput, Settings, StockRow } from "@/lib/types";
+import type { BulkResult, Division, DraftItem, PricingMode, ProductInput, Settings, StockRow , BulkBillHeader } from "@/lib/types";
 
 interface Props {
   rows: DraftItem[];
@@ -23,6 +23,7 @@ interface Props {
   settings: Settings;
   products: StockRow[];
   onSaved: (r: BulkResult) => void;
+  bill?: BulkBillHeader; // scanned supplier bill → purchase register
 }
 
 const toInput = (r: DraftItem): ProductInput => ({
@@ -43,7 +44,7 @@ const toInput = (r: DraftItem): ProductInput => ({
 
 const BULK_MODES = Object.keys(MODE_LABELS) as PricingMode[];
 
-export function ReviewItemsTable({ rows, onRowsChange, settings, products, onSaved }: Props) {
+export function ReviewItemsTable({ rows, onRowsChange, settings, products, onSaved, bill }: Props) {
   const byCode = useMemo(() => new Map(products.map((p) => [p.code.toLowerCase(), p])), [products]);
   const [bulkMode, setBulkMode] = useState<PricingMode>("default");
   const [bulkVal, setBulkVal] = useState<number | null>(null);
@@ -85,7 +86,7 @@ export function ReviewItemsTable({ rows, onRowsChange, settings, products, onSav
   };
 
   const save = useMutation({
-    mutationFn: (items: ProductInput[]) => apiPost<BulkResult>("/products/bulk", { items }),
+    mutationFn: (items: ProductInput[]) => apiPost<BulkResult>("/products/bulk", { items, bill: bill?.bill_no ? bill : null }),
     onSuccess: async (r) => {
       toast.success(`Saved to stock: ${r.created} new, ${r.restocked} restocked`);
       await invalidateStock();

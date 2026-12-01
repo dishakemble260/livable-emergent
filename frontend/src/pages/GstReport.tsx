@@ -4,6 +4,7 @@ import { Download, Landmark } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { apiDownload } from "@/lib/api";
+import { PurchaseRegisterCard } from "@/components/PurchaseRegisterCard";
 import { errorMessage } from "@/lib/format";
 import { NumInput } from "@/components/NumInput";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -211,6 +212,7 @@ export default function GstReport() {
           </div>
         </section>
       )}
+      {activeMonth && <PurchaseRegisterCard month={activeMonth} currency={settings.currency} />}
     </div>
   );
 }
