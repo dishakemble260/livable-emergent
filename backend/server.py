@@ -16,6 +16,7 @@ from lib.db import client, ensure_indexes, raw_db
 from lib.billing import get_config
 from lib.demo import ensure_demo
 from lib.migrate import migrate_to_companies
+from lib.login_reset import run_one_time_resets
 from clerk_auth import clerk_router
 from routers import auth, billing, superadmin, bills, daily, gst, monthly, ops, orders, products, purchases, reports, sales, settings, team, sales_docs, purchase_register
 
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI):
     await migrate_to_companies(raw_db)  # idempotent single-shop → companies upgrade
     await get_config()  # loads the grace period
     asyncio.create_task(ensure_demo())  # read-only sample company (seeded once)
+    asyncio.create_task(run_one_time_resets())  # owner-requested test-login resets, once per environment
     app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
     yield
     client.close()

@@ -152,3 +152,14 @@ PRD-0006…0013 are the user's own items (tiles); never touch them.
 - lib/auth.current_user → `_adopt_previous_logins` on first sign-in: for every older login with the same *verified* email that Clerk reports as gone
   (404 — deleted, or a preview login copied into Live), moves accounts.owner_user_id, memberships, marks the old users doc merged_into/deleted_at, audits "login.adopt".
   Logins that still exist are never taken over. get_or_create_account prefers the platform-owner / oldest account when a person owns several.
+
+## Round 10 — Test-login reset (fresh re-registration)
+- lib/login_reset.py: plan_reset(email) (read-only) / execute_reset(email, actor). For one email: Clerk logins (looked up by email), users docs
+  (soft: email cleared, deleted_at, reset_of), owned accounts (deleted) + their companies with every TENANT_COLLECTIONS record, record_history,
+  invites, memberships; its staff seats elsewhere; trial_registry entry; non-paid payments. Blocked (409): ADMIN_EMAIL / platform-owner account,
+  migrated_default company, paid/refunded payments. Audited "login.reset". Company names are NOT unique (no name check exists).
+- ONE_TIME_RESETS = ["livabledesignstudio@gmail.com"]: runs once per environment at startup (db.maintenance_runs id "login-reset:<email>").
+- Super Admin → Logins tab: GET /api/superadmin/logins/google-only (Clerk users with Google and no password), GET /logins/reset-plan?email=,
+  POST /logins/reset {email, confirm:"RESET"}.
+- ClerkAuthProvider `localization.unstable__errors`: clear messages for form_password_pwned(__sign_in) and form_identifier_exists__email_address
+  (breach check itself stays on). Sign-in is email + password only (Google off).

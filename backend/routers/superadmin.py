@@ -12,7 +12,9 @@ from lib.billing import apply_plan, get_config, save_config
 from models.billing import PlatformConfig, SaExtendIn, SaPaymentRow, SaPlanIn
 from lib.dates import today_iso
 from lib.db import db
-from models.auth import AuditRow, Entitlement, SaAccountDetail, SaAccountRow, SaCompanyRow, SaEntitlementIn, SaOverview, SaStatusIn
+from lib.login_reset import execute_reset, google_only_logins, plan_reset
+from starlette.concurrency import run_in_threadpool
+from models.auth import GoogleOnlyLogin, LoginResetIn, LoginResetPlan, AuditRow, Entitlement, SaAccountDetail, SaAccountRow, SaCompanyRow, SaEntitlementIn, SaOverview, SaStatusIn
 
 router = APIRouter(prefix="/superadmin", tags=["superadmin"], dependencies=[Depends(require_superadmin)])
 
@@ -240,3 +242,24 @@ async def export_payments():
 @router.get("/audit", response_model=list[AuditRow])
 async def audit_log(limit: int = Query(200, ge=1, le=1000)):
     return [AuditRow(**x) async for x in db.audit_log.find({}, {"_id": 0}).sort("at", -1).limit(limit)]
+
+
+@router.get("/logins/google-only", response_model=list[GoogleOnlyLogin])
+async def google_only():
+    """Logins created with Google that have no password — they can't sign in now that Google is off."""
+    return await run_in_threadpool(google_only_logins)
+
+
+@router.get("/logins/reset-plan", response_model=LoginResetPlan)
+async def reset_plan(email: str = Query(..., min_length=3)):
+    return await plan_reset(email)
+
+
+@router.post("/logins/reset", response_model=LoginResetPlan)
+async def reset_login(body: LoginResetIn, user: dict = Depends(require_superadmin)):
+    if body.confirm != "RESET":
+        raise HTTPException(status_code=422, detail="Type RESET to confirm")
+    res = await execute_reset(body.email, user)
+    if res["blocked"]:
+        raise HTTPException(status_code=409, detail=res["blocked"])
+    return res

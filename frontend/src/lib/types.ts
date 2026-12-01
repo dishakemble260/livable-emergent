@@ -1149,3 +1149,18 @@ export interface PurchaseRegister {
   net_payable: number;
   hsn: { hsn: string; taxable: number; tax: number }[];
 }
+
+export interface ResetLogin { clerk_user_id: string; methods: string[] }
+export interface ResetCompany { id: string; name: string; records: number; migrated_default: boolean }
+export interface LoginResetPlan {
+  email: string;
+  clerk_logins: ResetLogin[];
+  app_users: number;
+  accounts: string[];
+  companies: ResetCompany[];
+  other_memberships: number;
+  trial_registered: boolean;
+  blocked: string;
+  done: boolean;
+}
+export interface GoogleOnlyLogin { clerk_user_id: string; email: string; methods: string[] }

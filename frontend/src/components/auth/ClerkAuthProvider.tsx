@@ -10,6 +10,18 @@ const appearance = {
   captcha: { theme: "dark" as const },
 };
 
+// Clear wording for Clerk's own errors (the security checks themselves stay on).
+const localization = {
+  unstable__errors: {
+    form_password_pwned:
+      "This password has appeared in a known data leak on another website, so it isn't safe. Please choose a different password.",
+    form_password_pwned__sign_in:
+      "This password has appeared in a known data leak, so it can't be used. Click \"Forgot password?\" to set a new one.",
+    form_identifier_exists__email_address:
+      "An account with this email already exists. Sign in instead, or use \"Forgot password?\" on the sign-in page.",
+  },
+};
+
 interface ClerkConfig {
   enabled: boolean;
   publishable_key: string;
@@ -53,6 +65,7 @@ export default function ClerkAuthProvider({ children }: { children: React.ReactN
       publishableKey={config.publishable_key}
       proxyUrl={config.proxy_url || undefined}
       appearance={appearance}
+      localization={localization}
       routerPush={(to: string) => navigate(to)}
       routerReplace={(to: string) => navigate(to, { replace: true })}
       signInUrl="/sign-in"

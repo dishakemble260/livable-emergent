@@ -14,7 +14,7 @@ import { useMe } from "@/lib/queries";
 import { queryClient } from "@/lib/queryClient";
 import { inr } from "@/lib/razorpay";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { AuditRow, PlatformConfig, SaAccountDetail, SaAccountRow, SaOverview, SaPaymentRow } from "@/lib/types";
+import type { GoogleOnlyLogin, LoginResetPlan, AuditRow, PlatformConfig, SaAccountDetail, SaAccountRow, SaOverview, SaPaymentRow } from "@/lib/types";
 import { apiPut } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -94,6 +94,7 @@ export default function SuperAdmin() {
           <TabsTrigger value="payments" data-testid="sa-tab-payments">Payments</TabsTrigger>
           <TabsTrigger value="config" data-testid="sa-tab-config">Plans &amp; settings</TabsTrigger>
           <TabsTrigger value="audit" data-testid="sa-tab-audit">Audit log</TabsTrigger>
+          <TabsTrigger value="logins" data-testid="sa-tab-logins">Logins</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="mt-4 space-y-4">
@@ -163,6 +164,7 @@ export default function SuperAdmin() {
         </TabsContent>
 
         <TabsContent value="payments" className="mt-4"><PaymentsTab /></TabsContent>
+        <TabsContent value="logins" className="mt-4"><LoginsTab /></TabsContent>
         <TabsContent value="config" className="mt-4"><ConfigTab /></TabsContent>
 
         <TabsContent value="audit" className="mt-4">
@@ -375,5 +377,74 @@ function AccountSheet({ id, onClose }: { id: string; onClose: () => void }) {
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+function LoginsTab() {
+  const [email, setEmail] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [plan, setPlan] = useState<LoginResetPlan | null>(null);
+  const google = useQuery({ queryKey: ["sa", "google-only"], queryFn: () => apiGet<GoogleOnlyLogin[]>("/superadmin/logins/google-only") });
+  const check = useMutation({
+    mutationFn: (e: string) => apiGet<LoginResetPlan>(`/superadmin/logins/reset-plan?email=${encodeURIComponent(e.trim())}`),
+    onSuccess: (p) => { setPlan(p); setConfirm(""); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const reset = useMutation({
+    mutationFn: () => apiPost<LoginResetPlan>("/superadmin/logins/reset", { email: plan?.email ?? "", confirm }),
+    onSuccess: (p) => {
+      setPlan(p);
+      toast.success(`${p.email} removed — it can sign up again from scratch`);
+      void queryClient.invalidateQueries({ queryKey: ["sa"] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const nothing = plan && !plan.clerk_logins.length && !plan.app_users && !plan.accounts.length;
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
+      <div className="space-y-3 rounded-xl border border-border bg-card p-4" data-testid="sa-reset-card">
+        <div>
+          <h3 className="font-semibold">Reset a test login</h3>
+          <p className="text-sm text-muted-foreground">Removes one email's login, its own companies with all their data, its staff seats and its trial record, so it can sign up fresh. Your own owner login, the main company and paid accounts are protected.</p>
+        </div>
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (email.trim()) check.mutate(email); }}>
+          <Input type="email" placeholder="email@example.com" value={email} onChange={(e) => { setEmail(e.target.value); setPlan(null); }} data-testid="sa-reset-email" />
+          <Button type="submit" variant="outline" disabled={check.isPending} data-testid="sa-reset-check">Check</Button>
+        </form>
+        {plan && (
+          <div className="space-y-2 rounded-lg bg-muted/40 p-3 text-sm" data-testid="sa-reset-plan">
+            {plan.done && <p className="font-medium text-emerald-400" data-testid="sa-reset-done">Done — {plan.email} can now sign up again with a fresh workspace.</p>}
+            {nothing && !plan.done && <p data-testid="sa-reset-nothing">Nothing is registered with {plan.email}. It can sign up now.</p>}
+            {!nothing && (
+              <ul className="space-y-1" data-testid="sa-reset-summary">
+                <li>Sign-in logins: <b>{plan.clerk_logins.length}</b> {plan.clerk_logins.map((l) => `(${l.methods.join(" + ") || "no method"})`).join(" ")}</li>
+                <li>Companies owned: <b>{plan.companies.length}</b>{plan.companies.map((c) => ` · ${c.name} (${c.records} records)`).join("")}</li>
+                <li>Staff seats in other companies: <b>{plan.other_memberships}</b></li>
+                <li>Free trial already used: <b>{plan.trial_registered ? "yes" : "no"}</b></li>
+              </ul>
+            )}
+            {plan.blocked && <p className="text-destructive" data-testid="sa-reset-blocked">{plan.blocked}</p>}
+            {!plan.blocked && !nothing && !plan.done && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Input className="w-40" placeholder="Type RESET" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="sa-reset-confirm" />
+                <Button variant="destructive" disabled={confirm !== "RESET" || reset.isPending} onClick={() => reset.mutate()} data-testid="sa-reset-submit">Remove permanently</Button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="space-y-2 rounded-xl border border-border bg-card p-4" data-testid="sa-google-only">
+        <h3 className="font-semibold">Old Google-only logins</h3>
+        <p className="text-sm text-muted-foreground">These were created with Google and have no password, so they can't sign in any more. Reset them, or ask the person to use "Forgot password" after you reset.</p>
+        {google.isError && <p className="text-sm text-destructive">{errorMessage(google.error)}</p>}
+        {google.data?.length === 0 && <p className="text-sm text-muted-foreground" data-testid="sa-google-only-empty">None — every login has a password.</p>}
+        {(google.data ?? []).map((g) => (
+          <button key={g.clerk_user_id} type="button" className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted"
+            onClick={() => { setEmail(g.email); check.mutate(g.email); }} data-testid={`sa-google-only-${g.clerk_user_id}`}>
+            <span>{g.email || g.clerk_user_id}</span><span className="text-xs text-muted-foreground">Check →</span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

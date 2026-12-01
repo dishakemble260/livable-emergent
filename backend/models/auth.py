@@ -155,3 +155,38 @@ class SaStatusIn(BaseModel):
 
 class DeleteMe(BaseModel):
     confirm: str = Field("", max_length=10)  # must be "DELETE"
+
+
+class ResetLogin(BaseModel):
+    clerk_user_id: str
+    methods: list[str]
+
+
+class ResetCompany(BaseModel):
+    id: str
+    name: str
+    records: int
+    migrated_default: bool = False
+
+
+class LoginResetPlan(BaseModel):
+    email: str
+    clerk_logins: list[ResetLogin]
+    app_users: int
+    accounts: list[str]
+    companies: list[ResetCompany]
+    other_memberships: int
+    trial_registered: bool
+    blocked: str = ""
+    done: bool = False
+
+
+class LoginResetIn(BaseModel):
+    email: str
+    confirm: str
+
+
+class GoogleOnlyLogin(BaseModel):
+    clerk_user_id: str
+    email: str
+    methods: list[str]
